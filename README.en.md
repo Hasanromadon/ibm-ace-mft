@@ -22,7 +22,7 @@ flowchart LR
   ACE -. failed 3x .-> D[("MFT.DEAD<br/>+ alert")]
 ```
 
-Flow details, acks and test results: [POC.en.md](POC.en.md). The partner's point of view: [USER-FLOW.en.md](USER-FLOW.en.md).
+Flow details, acks and test results: [POC.en.md](POC.en.md). The partner's point of view: [USER-FLOW.en.md](USER-FLOW.en.md). Registering partners: [PARTNERS.en.md](PARTNERS.en.md).
 
 ## Prerequisites
 - Podman + `docker-compose` (on macOS: a podman machine; amd64 images run under emulation).
@@ -33,21 +33,23 @@ Flow details, acks and test results: [POC.en.md](POC.en.md). The partner's point
 
 ## Quick start
 ```bash
-mkdir -p data/src data/dest data/ace-out sftp/inbox/acks sftp/outbox logs && chmod -R 777 data sftp/inbox sftp/outbox
+mkdir -p data/src data/dest data/ace-out sftp/data logs && chmod -R 777 data sftp/data
 cp .env.example .env        # fill in random passwords
 ./setup-keys.sh             # create lab SSH keys
 ./render-config.sh          # render agent config
 # build the ACE BAR (see "ACE integration"), then:
 docker-compose up -d
-./setup-monitors.sh         # monitors + polling schedule
-./e2e-test.sh "hello"       # test
+./setup-sftp.sh             # MFT service user in SFTPGo + internal folders
+./setup-monitors.sh         # ace-out/ace-ack monitors
+./onboard-partner.sh acme acme.pub "Acme Corp"   # register a partner (see PARTNERS.en.md)
+./e2e-test.sh "hello"       # test the local path
 ```
 Scheduled alerts (macOS): `./install-alert.sh`.
 Configuration security audit: `./security-check.sh`.
 
 
 Stack: queue manager `MFTQM` + agents `SRC` and `DEST` + SFTP, via Podman.
-Images: `icr.io/ibm-messaging/mq`, `icr.io/ibm-messaging/mqmft` (developer edition, for development machines only), `atmoz/sftp`.
+Images: `icr.io/ibm-messaging/mq`, `icr.io/ibm-messaging/mqmft` (developer edition, for development machines only), `drakkan/sftpgo` (SFTP server with virtual users and a REST API).
 
 ## Run
 ```bash
@@ -91,30 +93,30 @@ flowchart LR
 - The FileOutput node is not used: its property names cannot be verified without the Toolkit. If you need it, build it in the ACE Toolkit.
 
 ## SFTP bridge agent (`BRIDGE`)
-The protocol bridge agent connects MFT to the partner's SFTP server (`mft-sftp`, host port 2222, user `partner`, SSH key authentication, lab only).
+The protocol bridge agent connects MFT to the SFTP server (SFTPGo, `mft-sftp`, host port 2222, admin UI/API `127.0.0.1:8090`). The bridge logs in as the service user `mft-svc` (SSH key); each partner has its own user, jailed to its folder. Registering partners: [PARTNERS.en.md](PARTNERS.en.md).
 - Config: `agents/bridge.json`; SFTP credentials: `agents/credentials/bridgeagentcrede.json` (SSH key + `serverHostKey`, rendered by `render-config.sh`; use a vault in production).
-- Partner folders on the host: `sftp/inbox` (we send to the partner = `/inbox`) and `sftp/outbox` (the partner drops files = `/outbox`).
+- Partner folders on the host: `sftp/data/<partner>/outbox` (the partner drops files, `/outbox` to the partner) and `sftp/data/<partner>/inbox` (results and `inbox/acks`, `/inbox` to the partner). The bridge sees them as `/<partner>/outbox` and `/<partner>/inbox`.
 - Agent queues: `SYSTEM.FTE.*.BRIDGE` (defined in `mq/mftqm.mqsc`).
 - Examples (run through `podman exec ... mft-agent-src fteCreateTransfer`, see `e2e-test.sh`):
-  - send to partner: `-sa SRC -da BRIDGE -df /inbox/x.txt /mountpath/x.txt`
-  - fetch from partner: `-sa BRIDGE -da DEST -df /mountpath/x.txt /outbox/x.txt`
-  - partner -> ACE: `-sa BRIDGE -da DEST -dq MFT.IN@MFTQM /outbox/x.txt`; ACE result to partner: `-sa SRC -sq MFT.OUT@MFTQM -da BRIDGE -df /inbox/x.processed.txt`
+  - send to partner: `-sa SRC -da BRIDGE -df /<partner>/inbox/x.txt /mountpath/x.txt`
+  - fetch from partner: `-sa BRIDGE -da DEST -df /mountpath/x.txt /<partner>/outbox/x.txt`
+  - partner -> ACE: `-sa BRIDGE -da DEST -dq MFT.IN@MFTQM /<partner>/outbox/x.txt`; ACE result to partner: `-sa SRC -sq MFT.OUT@MFTQM -da BRIDGE -df /<partner>/inbox/x.processed.txt`
 - The "Command not found" log line at startup comes from `cleanOnStart` and is harmless.
 
 ## Automatic triggers (`./setup-monitors.sh`)
 ```mermaid
 flowchart LR
-  O["partner: /outbox/*.txt"] -- "1-min schedule, BRIDGE" --> IN[(MFT.IN)]
+  O["partner: /&lt;id&gt;/outbox/*.txt"] -- "1-min schedule, BRIDGE" --> IN[(MFT.IN)]
   IN --> ACE[ACE]
   ACE --> OUT[(MFT.OUT)]
-  OUT -- "monitor ace-out, SRC" --> I["/inbox/processed-&lt;ts&gt;.txt"]
+  OUT -- "monitor ace-out, SRC" --> I["/&lt;id&gt;/inbox/processed-&lt;file&gt;"]
   ACE --> ACK[(MFT.ACK)]
-  ACK -- "monitor ace-ack, SRC" --> A["/inbox/acks/"]
+  ACK -- "monitor ace-ack, SRC" --> A["/&lt;id&gt;/inbox/acks/"]
 ```
 - **Outbound (fully automatic, 5 seconds):** monitor `ace-out` on SRC watches `MFT.OUT` (`-tr completeGroups`). The destination file name
   comes from the message property `usr.fileName`, which ACE sets through MQRFH2 (see the ESQL). Task XML: `agents/tasks/ace-out.xml`.
 - **Inbound (1-minute polling):** protocol bridge agents do not support `fteCreateMonitor` (an IBM product limit), so a repeating
-  scheduled transfer `/outbox/*.txt` -> `MFT.IN` with `-sd delete` is used. An empty poll only produces `BFGTL0064W`.
+  scheduled transfer, one per partner (`./sync-schedules.sh`), `/<partner>/outbox/*.txt` -> `MFT.IN` with `-sd delete` is used. An empty poll only produces `BFGTL0064W`.
   The minimum scheduled-transfer interval is 1 minute; for tighter polling use a standard agent or an SFTP node in ACE.
 - For monitors to be accepted, user `app` needs `setid` on the `SYSTEM.FTE.COMMAND.*` queues and on the QMGR (already in `mq/mftqm.mqsc`).
 - The agent `waitTimeToStart` is raised to 180 s because agent startup under emulation can exceed 20 s.

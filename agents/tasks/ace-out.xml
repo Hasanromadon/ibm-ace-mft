@@ -7,7 +7,7 @@
     <transferSet>
       <item mode="binary" checksumMethod="none">
         <source><queue useGroups="true" groupId="${GROUPID}">MFT.OUT</queue></source>
-        <destination type="file" exist="overwrite"><file>/inbox/${fileName}</file></destination>
+        <destination type="file" exist="overwrite"><file>/${fileName}</file></destination>
       </item>
     </transferSet>
   </managedTransfer>

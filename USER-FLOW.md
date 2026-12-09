@@ -6,7 +6,7 @@ Dokumen ini menjelaskan cara partner mengirim file dan mengambil hasilnya. Arsit
 
 ## 1. Kirim file
 
-- Masuk ke server SFTP (di lab: `localhost:2222`, user `partner`, autentikasi kunci SSH, tanpa password).
+- Masuk ke server SFTP (di lab: `localhost:2222`, user = ID partner Anda, autentikasi kunci SSH, tanpa password; pendaftaran lihat [PARTNERS.md](PARTNERS.md)).
 - Unggah file ke folder `/outbox`, misalnya `order-123.txt`.
 - Selesai; tidak ada langkah lain dari sisi partner.
 

@@ -7,7 +7,7 @@
     <transferSet>
       <item mode="binary" checksumMethod="none">
         <source><queue>MFT.ACK</queue></source>
-        <destination type="file" exist="overwrite"><file>/inbox/acks/${fileName}</file></destination>
+        <destination type="file" exist="overwrite"><file>/${fileName}</file></destination>
       </item>
     </transferSet>
   </managedTransfer>

@@ -11,12 +11,14 @@ Status: ✅ applied and tested in this lab · ⚠️ partial · ⬜ not yet (req
 | 2 | Client password required | ✅ | `CHCKCLNT(REQUIRED)`. Tested: wrong password rejected (rc 2035). |
 | 3 | Least privilege | ✅ | `app` is no longer `ALL`; only BROWSE/GET/PUT/INQ/DSP/PASS*/SET*/CLR on `SYSTEM.FTE.**` and `MFT.**`. `MCAUSER('app')` on the channel. |
 | 4 | No secrets in compose/repo | ✅ | `.env` (600) + `render-config.sh`; templates in `agents/templates`. |
-| 5 | SFTP without passwords, SSH key + passphrase | ✅ | `PasswordAuthentication no`; tested: password login → `Permission denied (publickey)`. |
+| 5 | SFTP without passwords, SSH keys only | ✅ | SFTPGo: `PASSWORD_AUTHENTICATION=false`; tested: password login rejected, another partner's key rejected. |
 | 6 | SFTP host key pinned (prevents MITM) | ✅ | SHA-256 hex fingerprint in the bridge credentials. Tested: wrong value → `BFGBR0127E` connection refused. |
 | 7 | Each agent sees only its own config | ✅ | Per-file mounts; the bridge private key is not mounted into other agents. |
 | 8 | Ports on localhost only; containers without capabilities | ✅ | `127.0.0.1:` on all ports; agents `cap_drop: ALL` + `no-new-privileges`. |
-| 9a | sshd tightened (SHA-1/UMAC-64 MACs removed, `MaxAuthTries 3`, `LoginGraceTime 30`, idle sessions dropped, `AllowUsers partner`) | ✅ | `sftp/sftp.d/10-harden.sh`. Tested: the partner transfer still works, password login is rejected. |
-| 9b | Automated configuration audit | ✅ | `./security-check.sh`: secret file permissions, default/short passwords, secrets in git, ports, `sshd -T`. Exit 1 on findings. |
+| 9a | SFTP tightened: `MAX_AUTH_TRIES=3`, SHA-2 MACs only (SFTPGo default), atomic uploads (a half-written file is never visible), per-user sessions/quota | ✅ | Tested: the partner transfer still works. |
+| 9e | Partner isolation | ✅ | One user per partner, jailed to `/srv/sftpgo/data/<id>`; a partner can only `upload` to `/outbox` and `download` from `/inbox` (no delete/overwrite). Tested: cannot see other folders, delete refused, writing to `/inbox` refused. |
+| 9f | Controlled onboarding | ✅ | `onboard-partner.sh`/`offboard-partner.sh`: validates the ID and key type (rejects private keys, RSA <3072), registry in `partners/`. See [PARTNERS.en.md](PARTNERS.en.md). |
+| 9b | Automated configuration audit | ✅ | `./security-check.sh`: secret file permissions, default/short passwords, secrets in git, ports, SFTPGo settings, admin API requires login. Exit 1 on findings. |
 | 9c | `authorityChecking=true` + `logAuthorityChecks=Failures`, FTEUSER/FTEAGENT groups | ⬜ | IBM recommendation; both agents must match, needs rights on `SYSTEM.FTE.AUTH*` then `REFRESH SECURITY`. |
 | 9d | Agent credentials obfuscated with a unique key (`fteObfuscate`) | ⬜ | The default key is the same on every installation; override with `com.ibm.wmqfte.cred.keyfile`. |
 | 9 | TLS between components (MQ channel, ACE) | ⬜ | See "Not done yet". |
@@ -58,12 +60,12 @@ IBM documentation: [Securing MFT](https://www.ibm.com/docs/SSFKSJ_9.4.0/secure/m
 **Start/stop**
 ```bash
 ./render-config.sh && docker-compose up -d     # (export DOCKER_HOST to the podman socket if needed)
-./setup-monitors.sh                              # monitor ace-out + /outbox polling schedule
+./setup-monitors.sh                              # ace-out/ace-ack monitors + per-partner polling schedules
 ```
 
 **Change the MQ password**: edit `MQ_APP_PASSWORD` in `.env` → `./render-config.sh` → `docker-compose up -d` (QM, ACE and agents are recreated).
 
-**Change the partner SSH key**: create a new key pair → replace `agents/credentials/partner_key` and `sftp/keys/partner.pub`, set `SFTP_KEY_PASSPHRASE` → `./render-config.sh` → restart `sftp` and `agent-bridge`.
+**Change the partner SSH key**: create a new key pair → for a partner: offboard, then `./onboard-partner.sh` with the new public key. For the bridge service key: delete `agents/credentials/svc_key*`, `./setup-keys.sh` → `./render-config.sh` → `./setup-sftp.sh` → restart `agent-bridge`.
 
 **SFTP host key changed** (`BFGBR0127E ... host key does not match`): do not remove the pinning. Make sure the change is legitimate, then run `./render-config.sh` (it recomputes the fingerprint from `sftp/hostkeys/ssh_host_rsa_key.pub`) and restart `agent-bridge`.
 

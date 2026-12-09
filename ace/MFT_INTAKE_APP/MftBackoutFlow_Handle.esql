@@ -4,6 +4,17 @@ CREATE COMPUTE MODULE MftBackoutFlow_Handle
 		-- Message ACE failed to process (3 attempts): keep it intact in MFT.DEAD and send a FAILED ack to MFT.ACK
 		DECLARE ts CHARACTER CAST(CURRENT_TIMESTAMP AS CHARACTER FORMAT 'yyyyMMdd-HHmmss-SSS');
 		DECLARE name CHARACTER COALESCE(InputRoot.MQRFH2.usr.WMQFTEFileName, '');
+		-- Partner id from /<partner>/outbox/<file> (first chunk only); otherwise 'local'
+		DECLARE partner CHARACTER 'local';
+		DECLARE rest CHARACTER name;
+		IF SUBSTRING(rest FROM 1 FOR 1) = '/' THEN SET rest = SUBSTRING(rest FROM 2); END IF;
+		IF CONTAINS(rest, '/') THEN
+			DECLARE seg1 CHARACTER SUBSTRING(rest BEFORE '/');
+			DECLARE after1 CHARACTER SUBSTRING(rest AFTER '/');
+			IF CONTAINS(after1, '/') AND SUBSTRING(after1 BEFORE '/') = 'outbox' AND seg1 <> '' AND seg1 <> '.' AND seg1 <> '..' THEN
+				SET partner = seg1;
+			END IF;
+		END IF;
 		WHILE CONTAINS(name, '/') DO
 			SET name = SUBSTRING(name AFTER '/');
 		END WHILE;
@@ -16,8 +27,8 @@ CREATE COMPUTE MODULE MftBackoutFlow_Handle
 		SET OutputRoot.MQRFH2.Format = 'MQSTR';
 		SET OutputRoot.MQRFH2.NameValueCCSID = 1208;
 		SET OutputRoot.MQRFH2.CodedCharSetId = 1208;
-		SET OutputRoot.MQRFH2.usr.fileName = 'ack-' || name || '-FAILED-' || ts || '.txt';
-		SET OutputRoot.BLOB.BLOB = CAST('STATUS=FAILED FILE=' || name || ' TIME=' || ts || ' DETAIL=gagal diproses ACE, salinan di MFT.DEAD' || CAST(X'0A' AS CHARACTER CCSID 1208) AS BLOB CCSID 1208);
+		SET OutputRoot.MQRFH2.usr.fileName = partner || '/inbox/acks/ack-' || name || '-FAILED-' || ts || '.txt';
+		SET OutputRoot.BLOB.BLOB = CAST('STATUS=FAILED FILE=' || name || ' TIME=' || ts || ' DETAIL=processing failed in ACE, a copy is kept in MFT.DEAD' || CAST(X'0A' AS CHARACTER CCSID 1208) AS BLOB CCSID 1208);
 		PROPAGATE TO TERMINAL 'out1' DELETE DEFAULT;
 		RETURN FALSE;
 	END;

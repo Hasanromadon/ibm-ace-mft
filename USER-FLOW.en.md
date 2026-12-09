@@ -6,7 +6,7 @@ This document explains how a partner sends a file and picks up the result. Archi
 
 ## 1. Send a file
 
-- Log in to the SFTP server (in the lab: `localhost:2222`, user `partner`, SSH key authentication, no password).
+- Log in to the SFTP server (in the lab: `localhost:2222`, user = your partner ID, SSH key authentication, no password; registration: [PARTNERS.en.md](PARTNERS.en.md)).
 - Upload the file to the `/outbox` folder, for example `order-123.txt`.
 - Done; the partner has no further steps.
 

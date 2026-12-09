@@ -14,7 +14,7 @@ flowchart LR
     QM[("mftqm / MFTQM<br/>MFT.IN, MFT.OUT,<br/>MFT.IN.BACKOUT,<br/>SYSTEM.FTE.*")]
     ACE["mft-ace<br/>MftIntakeFlow"]
     BR["agent-bridge<br/>polls /outbox every 1 min"]
-    SFTP["mft-sftp<br/>/inbox, /outbox"]
+    SFTP["mft-sftp (SFTPGo)<br/>/&lt;partner&gt;/inbox, /outbox"]
   end
   SRC <--> QM
   DEST <--> QM
@@ -110,6 +110,7 @@ cp .env.example .env     # fill in passwords
 ./setup-keys.sh          # create lab SSH keys
 ./render-config.sh       # render agent configuration from templates + .env
 docker-compose up -d     # wait for 6 healthy containers (~10 minutes the first time)
-./setup-monitors.sh      # monitor ace-out + /outbox polling schedule
-echo "test" > sftp/outbox/test.txt   # result in sftp/inbox within 1-2 minutes
+./setup-monitors.sh      # ace-out/ace-ack monitors
+./setup-sftp.sh && ./onboard-partner.sh acme acme.pub   # register a partner (public key from the partner)
+# the partner uploads to /outbox over SFTP; the result lands in sftp/data/acme/inbox within 1-2 minutes
 ```

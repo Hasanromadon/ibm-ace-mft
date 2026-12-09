@@ -128,29 +128,39 @@ services:
       start_period: 180s
 
   sftp:
-    image: docker.io/atmoz/sftp@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372   # atmoz/sftp:alpine
+    # SFTPGo: virtual users (one per partner), REST API for onboarding, atomic uploads. Native arm64, no emulation.
+    image: docker.io/drakkan/sftpgo@sha256:56feb64d0d037a343668c340f8d3a6fb87e9f773ac98e103ecbcaa06635365bd   # sftpgo:v2.8.0-alpine
     container_name: mft-sftp
-    platform: linux/amd64
+    hostname: sftp
     restart: unless-stopped
-    command: partner::1001:100:inbox,outbox   # no password; SSH key only
+    environment:
+      SFTPGO_SFTPD__BINDINGS__0__PORT: "2022"
+      SFTPGO_SFTPD__HOST_KEYS: /etc/sftpgo/keys/ssh_host_rsa_key   # pinned by the bridge agent
+      SFTPGO_SFTPD__PASSWORD_AUTHENTICATION: "false"               # SSH keys only
+      SFTPGO_SFTPD__KEYBOARD_INTERACTIVE_AUTHENTICATION: "false"
+      SFTPGO_SFTPD__MAX_AUTH_TRIES: "3"
+      SFTPGO_COMMON__UPLOAD_MODE: "1"                              # atomic: a partial upload is never visible under its final name
+      SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: "true"
+      SFTPGO_DEFAULT_ADMIN_USERNAME: admin
+      SFTPGO_DEFAULT_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:?fill in .env}
     ports:
-      - "127.0.0.1:2222:22"
+      - "127.0.0.1:2222:2022"   # partner SFTP
+      - "127.0.0.1:8090:8080"   # admin UI + REST API (localhost only)
     volumes:
-      - ./sftp/inbox:/home/partner/inbox:z
-      - ./sftp/outbox:/home/partner/outbox:z
-      - ./sftp/keys/partner.pub:/home/partner/.ssh/keys/partner.pub:ro,z
-      - ./sftp/hostkeys/ssh_host_rsa_key:/etc/ssh/ssh_host_rsa_key:ro,z
-      - ./sftp/sftp.d/10-harden.sh:/etc/sftp.d/10-harden.sh:ro,z
-    pids_limit: 128
+      - ./sftp/data:/srv/sftpgo/data:z                      # /srv/sftpgo/data/<partner>/{outbox,inbox}
+      - sftpgo-state:/var/lib/sftpgo                        # user database
+      - ./sftp/hostkeys/ssh_host_rsa_key:/etc/sftpgo/keys/ssh_host_rsa_key:ro,z
+    pids_limit: 256
     logging: *log
     healthcheck:
-      test: ["CMD-SHELL", "nc -z localhost 22"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz | grep -q ok"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 20s
 
 volumes:
+  sftpgo-state:
   mftqm-data:
   agent-src-data:
   agent-dest-data:

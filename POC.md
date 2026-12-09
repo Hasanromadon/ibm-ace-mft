@@ -15,7 +15,7 @@ flowchart LR
     QM[("mftqm / MFTQM<br/>MFT.IN, MFT.OUT,<br/>MFT.IN.BACKOUT,<br/>SYSTEM.FTE.*")]
     ACE["mft-ace<br/>MftIntakeFlow"]
     BR["agent-bridge<br/>tarik /outbox tiap 1 menit"]
-    SFTP["mft-sftp<br/>/inbox, /outbox"]
+    SFTP["mft-sftp (SFTPGo)<br/>/&lt;partner&gt;/inbox, /outbox"]
   end
   SRC <--> QM
   DEST <--> QM
@@ -111,6 +111,7 @@ cp .env.example .env     # isi password
 ./setup-keys.sh          # buat kunci SSH lab
 ./render-config.sh       # render konfigurasi agent dari template + .env
 docker-compose up -d     # tunggu 6 container healthy (~10 menit pertama)
-./setup-monitors.sh      # monitor ace-out + jadwal tarik /outbox
-echo "tes" > sftp/outbox/tes.txt   # hasil di sftp/inbox dalam 1-2 menit
+./setup-monitors.sh      # monitor ace-out/ace-ack
+./setup-sftp.sh && ./onboard-partner.sh acme acme.pub   # daftarkan partner (kunci publik dari partner)
+# partner unggah ke /outbox lewat SFTP; hasil di sftp/data/acme/inbox dalam 1-2 menit
 ```

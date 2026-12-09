@@ -21,7 +21,7 @@
             "failTransferWhenCapacityReached": true,
             "protocolServers": [
                 {
-                    "name": "sftp", "type": "SFTP", "host": "sftp", "port": 22,
+                    "name": "sftp", "type": "SFTP", "host": "sftp", "port": 2022,
                     "platform": "unix", "timeZone": "Asia/Jakarta", "locale": "en_GB",
                     "fileEncoding": "UTF-8", "listFormat": "unix",
                     "limitedWrite": false, "maxListFileNames": 100, "maxListDirectoryLevels": 10,

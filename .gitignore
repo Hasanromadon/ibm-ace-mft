@@ -10,7 +10,11 @@ sftp/keys/
 data/**/*
 sftp/inbox/**/*
 sftp/outbox/*
+sftp/data/**
 !.gitkeep
+# partner registry holds real partner names: keep it out of the repo (see partners/example.json.sample)
+partners/*.json
+partners/archive/
 logs/
 # BAR dibangun dari sumber (lihat README); biner IBM tidak boleh ikut
 ace/bars/*.bar

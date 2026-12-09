@@ -13,8 +13,8 @@ for n in ['src','dest','bridge']:
 b=lambda s: base64.b64encode(s.encode()).decode()
 pub=open('sftp/hostkeys/ssh_host_rsa_key.pub').read().split()[1]
 fp=':'.join(f'{x:02x}' for x in hashlib.sha256(base64.b64decode(pub)).digest())
-d={"servers":[{"serverHostName":"sftp","transferRequesterId":"*","serverType":"SFTP","serverUserId":"partner",
-   "serverAssocName":"partnerAssoc","serverPrivateKey":b(open('agents/credentials/partner_key').read()),
+d={"servers":[{"serverHostName":"sftp","transferRequesterId":"*","serverType":"SFTP","serverUserId":"mft-svc",
+   "serverAssocName":"svcAssoc","serverPrivateKey":b(open('agents/credentials/svc_key').read()),
    "serverPassword":env['SFTP_KEY_PASSPHRASE'],"serverHostKey":b(fp)}]}
 p='agents/credentials/bridgeagentcrede.json'; json.dump(d,open(p,'w'),indent=4); os.chmod(p,0o600)
 print('config agent + kredensial bridge dirender; host key SHA256 =',fp[:23]+'...')

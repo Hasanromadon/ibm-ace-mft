@@ -11,12 +11,14 @@ Status: ✅ diterapkan dan diuji di lab ini · ⚠️ sebagian · ⬜ belum (waj
 | 2 | Password klien wajib | ✅ | `CHCKCLNT(REQUIRED)`. Teruji: password salah ditolak (rc 2035). |
 | 3 | Hak minimal (least privilege) | ✅ | `app` tidak lagi `ALL`; hanya BROWSE/GET/PUT/INQ/DSP/PASS*/SET*/CLR pada `SYSTEM.FTE.**` dan `MFT.**`. `MCAUSER('app')` pada channel. |
 | 4 | Rahasia tidak ada di compose/repo | ✅ | `.env` (600) + `render-config.sh`; template di `agents/templates`. |
-| 5 | SFTP tanpa password, kunci SSH + passphrase | ✅ | `PasswordAuthentication no`; teruji: login password → `Permission denied (publickey)`. |
+| 5 | SFTP tanpa password, hanya kunci SSH | ✅ | SFTPGo: `PASSWORD_AUTHENTICATION=false`; teruji: login password ditolak, kunci partner lain ditolak. |
 | 6 | Host key SFTP dipin (cegah MITM) | ✅ | Fingerprint SHA-256 hex di kredensial bridge. Teruji: nilai salah → `BFGBR0127E` koneksi ditolak. |
 | 7 | Tiap agent hanya melihat config miliknya | ✅ | Mount per-file; kunci privat bridge tidak ter-mount ke agent lain. |
 | 8 | Port hanya di localhost; container tanpa kapabilitas | ✅ | `127.0.0.1:` pada semua port; agent `cap_drop: ALL` + `no-new-privileges`. |
-| 9a | sshd diperketat (MAC SHA-1/UMAC-64 dibuang, `MaxAuthTries 3`, `LoginGraceTime 30`, sesi diam diputus, `AllowUsers partner`) | ✅ | `sftp/sftp.d/10-harden.sh`. Teruji: transfer partner tetap jalan, login password ditolak. |
-| 9b | Audit konfigurasi otomatis | ✅ | `./security-check.sh`: izin berkas rahasia, password default/pendek, rahasia di git, port, `sshd -T`. Exit 1 bila ada temuan. |
+| 9a | SFTP diperketat: `MAX_AUTH_TRIES=3`, MAC SHA-2 saja (bawaan SFTPGo), upload atomik (file separuh tidak terlihat), kuota/sesi per user | ✅ | Teruji: transfer partner tetap jalan. |
+| 9e | Isolasi partner | ✅ | Satu user per partner terkurung di `/srv/sftpgo/data/<id>`; partner hanya bisa `upload` ke `/outbox` dan `download` dari `/inbox` (tanpa hapus/timpa). Teruji: tidak bisa melihat folder lain, hapus ditolak, menulis ke `/inbox` ditolak. |
+| 9f | Onboarding terkontrol | ✅ | `onboard-partner.sh`/`offboard-partner.sh`: validasi ID dan jenis kunci (menolak kunci privat, RSA <3072), registri `partners/`. Lihat [PARTNERS.md](PARTNERS.md). |
+| 9b | Audit konfigurasi otomatis | ✅ | `./security-check.sh`: izin berkas rahasia, password default/pendek, rahasia di git, port, pengaturan SFTPGo, API admin wajib login. Exit 1 bila ada temuan. |
 | 9c | `authorityChecking=true` + `logAuthorityChecks=Failures`, grup FTEUSER/FTEAGENT | ⬜ | Rekomendasi IBM; kedua agent harus sama, perlu hak pada `SYSTEM.FTE.AUTH*` lalu `REFRESH SECURITY`. |
 | 9d | Kredensial agent di-obfuscate dengan kunci unik (`fteObfuscate`) | ⬜ | Kunci bawaan sama di semua instalasi; ganti lewat `com.ibm.wmqfte.cred.keyfile`. |
 | 9 | TLS antar komponen (MQ channel, ACE) | ⬜ | Lihat "Belum dikerjakan". |
@@ -58,12 +60,12 @@ Dokumentasi IBM [Securing MFT](https://www.ibm.com/docs/SSFKSJ_9.4.0/secure/mft_
 **Mulai/stop**
 ```bash
 ./render-config.sh && docker-compose up -d     # (export DOCKER_HOST ke socket podman bila perlu)
-./setup-monitors.sh                              # monitor ace-out + jadwal tarik /outbox
+./setup-monitors.sh                              # monitor ace-out/ace-ack + jadwal tarik per partner
 ```
 
 **Ganti password MQ**: ubah `MQ_APP_PASSWORD` di `.env` → `./render-config.sh` → `docker-compose up -d` (QM, ACE, agent dibuat ulang).
 
-**Ganti kunci SSH partner**: buat pasangan kunci baru → ganti `agents/credentials/partner_key` dan `sftp/keys/partner.pub`, isi `SFTP_KEY_PASSPHRASE` → `./render-config.sh` → restart `sftp` dan `agent-bridge`.
+**Ganti kunci SSH partner**: buat pasangan kunci baru → untuk partner: offboard lalu `./onboard-partner.sh` dengan kunci publik baru. Untuk kunci layanan bridge: hapus `agents/credentials/svc_key*`, `./setup-keys.sh` → `./render-config.sh` → `./setup-sftp.sh` → restart `agent-bridge`.
 
 **Host key SFTP berubah** (`BFGBR0127E ... host key does not match`): jangan hapus pinning. Pastikan perubahan sah, lalu `./render-config.sh` (menghitung ulang fingerprint dari `sftp/hostkeys/ssh_host_rsa_key.pub`) dan restart `agent-bridge`.
 
