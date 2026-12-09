@@ -13,7 +13,7 @@ flowchart LR
     DEST["agent-dest<br/>data/dest"]
     QM[("mftqm / MFTQM<br/>MFT.IN, MFT.OUT,<br/>MFT.IN.BACKOUT,<br/>SYSTEM.FTE.*")]
     ACE["mft-ace<br/>MftIntakeFlow"]
-    BR["agent-bridge<br/>polls /outbox every 1 min"]
+    BR["agent-bridge<br/>delivers results to SFTP"]
     SFTP["mft-sftp (SFTPGo)<br/>/&lt;partner&gt;/inbox, /outbox"]
   end
   SRC <--> QM
@@ -28,8 +28,8 @@ flowchart LR
 
 1. Outbound: file in `data/src` -> SRC -> DEST puts it on `MFT.IN` -> ACE (upper case + prefix
    `ACE-PROCESSED`) -> `MFT.OUT` -> monitor `ace-out` -> BRIDGE -> SFTP `/inbox`.
-2. Inbound: the partner drops a file in `/outbox` -> BRIDGE collects it (1-minute schedule, source deleted)
-   -> `MFT.IN` -> ACE -> `MFT.OUT` -> SFTP `/inbox`.
+2. Inbound: the partner drops a file in `/outbox` -> SFTPGo hook (name check, SHA-256 dedup, atomic move)
+   -> landing zone -> monitor `landing` (SRC) -> `MFT.IN` -> ACE -> `MFT.OUT` -> SFTP `/<partner>/inbox`.
 
 ## Acknowledgements (acks)
 
@@ -61,6 +61,12 @@ ACE sends an ack to `MFT.ACK`; monitor `ace-ack` delivers it to the partner as t
 | 5 MB file from the partner (`/outbox`) -> ACE -> `/inbox`, same content MD5 | Pass (split into 900 KiB messages, reassembled by the monitor) |
 | 3 MB file from the local path with `-qs 900K`, same content MD5 | Pass |
 | Small files without splitting (local and partner) | Pass (no regression) |
+| Phases 1-5: two partners, same file name, each gets its own result and ack; folder isolation; offboarding | Pass |
+| Event trigger: a file reaches ACE within seconds without polling; 2.5 MB file intact, `EXPECTED=BYTES=2500000` | Pass |
+| Edge dedup: identical re-send -> DUPLICATE ack, never reaches the landing zone; unsafe names refused | Pass |
+| Malformed file on the partner path: FAILED ack in the right partner folder, `MFT.DEAD` raises an alert | Pass |
+| SLA: a partner that has not delivered by its configured time raises PROBLEM in `status.sh` | Pass |
+| Dashboard: 401 without auth, 403 without CSRF token, private key refused, onboard/offboard recorded in the audit log | Pass |
 
 ## Known limits
 
@@ -73,10 +79,12 @@ ACE sends an ack to `MFT.ACK`; monitor `ace-ack` delivers it to the partner as t
   FileInput in ACE.
 - The whole file travels through queues (MQ disk); very large files (hundreds of MB) should use
   file-to-file transfer, with ACE receiving only a notification.
-- Dedup is kept in ACE memory (last 2000 entries, lost when ACE restarts). For SFTP files, the original size
-  is not sent by MFT, so the duplicate key = file name only: the same name with different content is
-  rejected as DUPLICATE. Production: a dedup table in a database with a content checksum.
-- Size verification only works for files from a regular agent (local path); files from SFTP: `EXPECTED=n/a`.
+- Two-layer dedup: (1) at the edge, the SFTPGo hook rejects an identical re-send (partner + name + SHA-256) and its
+  records survive restarts (`sftp/state/seen`); (2) in ACE, the key `partner|name|size` in memory (2000 entries,
+  lost on restart). After a FAILED ack, a partner re-sending the identical file is refused as DUPLICATE until an
+  operator runs `./forget-file.sh <partner> <name>`. Production: a dedup table in a database.
+- Size verification now covers every path (the source is a regular agent, so the original size is sent).
+- Only `*.txt` is processed; other files are left in `/outbox`. Landing zone, dedup registry and monitors are not HA yet.
 - Poison messages on `MFT.OUT` (the monitor fails to send to SFTP) are still handled manually; the alert works through
   oldest-message-age detection.
 
@@ -95,7 +103,7 @@ ports only on 127.0.0.1, `cap_drop ALL` on agents, secrets in `.env` (600).
 
 ## Out of scope for the POC (not done)
 
-HA, a secrets vault (secrets are still in `.env`), PGP/payload encryption, persistent dedup, content checksum. Details in `BEST-PRACTICES.en.md`.
+HA, a secrets vault (secrets are still in `.env`), PGP/payload encryption, database-backed dedup, claim-check for very large files (files still travel through MQ in 900 KiB chunks). Details in `BEST-PRACTICES.en.md`.
 
 ## Extra information: TLS
 

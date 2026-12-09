@@ -25,19 +25,18 @@ CREATE COMPUTE MODULE MftIntakeFlow_ProcessFile
 		-- Duplicate check (read only; recording happens after success so retries are not seen as duplicates)
 		IF seq = 1 THEN
 			SET name = COALESCE(InputRoot.MQRFH2.usr.WMQFTEFileName, '');
-			-- Partner id = first path segment when the path looks like /<partner>/outbox/<file>; otherwise 'local'
-			DECLARE rest CHARACTER name;
-			IF SUBSTRING(rest FROM 1 FOR 1) = '/' THEN SET rest = SUBSTRING(rest FROM 2); END IF;
-			IF CONTAINS(rest, '/') THEN
-				DECLARE seg1 CHARACTER SUBSTRING(rest BEFORE '/');
-				DECLARE after1 CHARACTER SUBSTRING(rest AFTER '/');
-				IF CONTAINS(after1, '/') AND SUBSTRING(after1 BEFORE '/') = 'outbox' AND seg1 <> '' AND seg1 <> '.' AND seg1 <> '..' THEN
-					SET partner = seg1;
-				END IF;
-			END IF;
 			WHILE CONTAINS(name, '/') DO
 				SET name = SUBSTRING(name AFTER '/');
 			END WHILE;
+			-- Landing-zone file name: <partner>__<unique>__<original name>. Anything else belongs to the 'local' partner.
+			IF CONTAINS(name, '__') THEN
+				DECLARE p1 CHARACTER SUBSTRING(name BEFORE '__');
+				DECLARE r1 CHARACTER SUBSTRING(name AFTER '__');
+				IF CONTAINS(r1, '__') AND p1 <> '' AND NOT CONTAINS(p1, '.') THEN
+					SET partner = p1;
+					SET name = SUBSTRING(r1 AFTER '__');
+				END IF;
+			END IF;
 			IF name <> '' THEN
 				SET fkey = partner || '|' || name || '|' || fsize;
 				SET dup = EXISTS(SELECT I.Key FROM seen.Item[] AS I WHERE I.Key = fkey);

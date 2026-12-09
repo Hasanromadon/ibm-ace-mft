@@ -9,7 +9,7 @@ echo "== Berkas rahasia =="
 for f in .env agents/src.json agents/dest.json agents/bridge.json agents/credentials/bridgeagentcrede.json sftp/hostkeys/ssh_host_rsa_key agents/credentials/svc_key; do perm "$f"; done
 echo "== Rahasia default / lemah =="
 grep -qE 'passw0rd|partner123|ganti-dengan' .env 2>/dev/null && no ".env masih berisi nilai default/contoh" || ok ".env tanpa nilai default"
-for k in MQ_APP_PASSWORD MQ_ADMIN_PASSWORD SFTP_KEY_PASSPHRASE SFTPGO_ADMIN_PASSWORD; do
+for k in MQ_APP_PASSWORD MQ_ADMIN_PASSWORD SFTP_KEY_PASSPHRASE SFTPGO_ADMIN_PASSWORD DASHBOARD_PASSWORD; do
   v=$(grep "^$k=" .env 2>/dev/null | cut -d= -f2-); [ ${#v} -ge 12 ] && ok "$k >= 12 karakter" || no "$k kurang dari 12 karakter"; done
 echo "== Git =="
 if git rev-parse --git-dir >/dev/null 2>&1; then

@@ -14,7 +14,7 @@ flowchart LR
     DEST["agent-dest<br/>data/dest"]
     QM[("mftqm / MFTQM<br/>MFT.IN, MFT.OUT,<br/>MFT.IN.BACKOUT,<br/>SYSTEM.FTE.*")]
     ACE["mft-ace<br/>MftIntakeFlow"]
-    BR["agent-bridge<br/>tarik /outbox tiap 1 menit"]
+    BR["agent-bridge<br/>mengantar hasil ke SFTP"]
     SFTP["mft-sftp (SFTPGo)<br/>/&lt;partner&gt;/inbox, /outbox"]
   end
   SRC <--> QM
@@ -29,8 +29,8 @@ flowchart LR
 
 1. Keluar: file di `data/src` -> SRC -> DEST menaruh ke `MFT.IN` -> ACE (huruf besar + prefix
    `ACE-PROCESSED`) -> `MFT.OUT` -> monitor `ace-out` -> BRIDGE -> SFTP `/inbox`.
-2. Masuk: partner menaruh file di `/outbox` -> BRIDGE menarik (jadwal 1 menit, hapus sumber)
-   -> `MFT.IN` -> ACE -> `MFT.OUT` -> SFTP `/inbox`.
+2. Masuk: partner menaruh file di `/outbox` -> hook SFTPGo (cek nama, dedup SHA-256, pindah atomik)
+   -> landing zone -> monitor `landing` (SRC) -> `MFT.IN` -> ACE -> `MFT.OUT` -> SFTP `/<partner>/inbox`.
 
 ## Konfirmasi (ack)
 
@@ -62,6 +62,12 @@ ACE mengirim ack ke `MFT.ACK`; monitor `ace-ack` mengantarnya ke partner sebagai
 | File 5 MB dari partner (`/outbox`) -> ACE -> `/inbox`, MD5 isi sama | Lulus (dipecah 900 KiB per pesan, disusun ulang oleh monitor) |
 | File 3 MB dari jalur lokal dengan `-qs 900K`, MD5 isi sama | Lulus |
 | File kecil tanpa pemecahan (lokal dan partner) | Lulus (tidak ada regresi) |
+| Fase 1-5: dua partner, nama file sama, hasil dan ack masing-masing; isolasi folder; offboarding | Lulus |
+| Pemicu event: file sampai ke ACE dalam hitungan detik tanpa polling; file 2,5 MB utuh, `EXPECTED=BYTES=2500000` | Lulus |
+| Dedup di tepi: kirim ulang identik -> ack DUPLICATE, tidak masuk landing zone; nama tidak aman ditolak | Lulus |
+| File rusak lewat jalur partner: ack FAILED di folder partner yang benar, `MFT.DEAD` memicu alert | Lulus |
+| SLA: partner yang belum mengirim melewati jam yang ditetapkan memicu MASALAH di `status.sh` | Lulus |
+| Dashboard: tanpa auth 401, tanpa token CSRF 403, kunci privat ditolak, daftar/offboard tercatat di audit log | Lulus |
 
 ## Batas yang diketahui
 
@@ -74,10 +80,12 @@ ACE mengirim ack ke `MFT.ACK`; monitor `ace-ack` mengantarnya ke partner sebagai
   FileInput di ACE.
 - Seluruh file diproses lewat antrean (disk MQ); ukuran besar sekali (ratusan MB) sebaiknya memakai
   transfer file-ke-file, ACE hanya menerima notifikasi.
-- Dedup disimpan di memori ACE (2000 entri terakhir, hilang bila ACE restart). Untuk file dari SFTP, ukuran
-  asli tidak dikirim MFT, jadi kunci duplikat = nama file saja: nama yang sama dengan isi berbeda akan
-  ditolak sebagai DUPLICATE. Produksi: tabel dedup di database dengan checksum isi.
-- Verifikasi ukuran hanya untuk file dari agent biasa (jalur lokal); file dari SFTP: `EXPECTED=n/a`.
+- Dedup dua lapis: (1) di tepi, hook SFTPGo menolak kiriman ulang yang identik (partner + nama + SHA-256) dan
+  catatannya bertahan saat restart (`sftp/state/seen`); (2) di ACE, kunci `partner|nama|ukuran` di memori (2000 entri,
+  hilang saat restart). Setelah FAILED, partner yang mengirim ulang file identik ditolak sebagai DUPLICATE sampai
+  operator menjalankan `./forget-file.sh <partner> <nama>`. Produksi: tabel dedup di database.
+- Verifikasi ukuran berlaku untuk semua jalur (sumbernya agent biasa, ukuran asli ikut dikirim).
+- Hanya `*.txt` yang diproses; file lain dibiarkan di `/outbox`. Landing zone, dedup, dan monitor belum HA.
 - Pesan racun di `MFT.OUT` (monitor gagal mengirim ke SFTP) masih ditangani manual; alert aktif lewat
   deteksi umur pesan tertua.
 
@@ -96,7 +104,7 @@ port hanya di 127.0.0.1, `cap_drop ALL` pada agent, rahasia di `.env` (600).
 
 ## Di luar lingkup POC (belum dikerjakan)
 
-HA, vault rahasia (rahasia masih di `.env`), PGP/enkripsi payload, dedup persisten, checksum isi. Rinciannya di `BEST-PRACTICES.md`.
+HA, vault rahasia (rahasia masih di `.env`), PGP/enkripsi payload, dedup di database, claim-check untuk file sangat besar (file masih lewat antrean MQ dalam pecahan 900 KiB). Rinciannya di `BEST-PRACTICES.md`.
 
 ## Informasi tambahan: TLS
 

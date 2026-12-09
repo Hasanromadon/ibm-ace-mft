@@ -12,9 +12,9 @@ This document explains how a partner sends a file and picks up the result. Archi
 
 ## 2. What happens automatically
 
-1. Within at most 1 minute, MFT picks the file up from `/outbox`. The folder becomes empty again, which shows the file was collected.
+1. As soon as the upload finishes, the server checks the file name and compares its SHA-256 with your earlier submissions. An identical re-send is answered with a `DUPLICATE` ack immediately. Otherwise the file is moved from `/outbox` to the landing zone and `/outbox` becomes empty again, which shows the file was collected (within seconds, no schedule to wait for).
 2. The file is sent to ACE through the `MFT.IN` queue. Large files are split into 900 KiB pieces.
-3. ACE processes the file: dedup, convert to upper case, size check (the size check only works for the local path; for files from SFTP: `EXPECTED=n/a`).
+3. ACE processes the file: dedup, convert to upper case, size check (the received byte count is compared with the original size).
 4. The result is delivered to `/inbox` and the ack to `/inbox/acks`.
 
 Small files finish within seconds of being picked up; large files (a few MB) take a little longer.
@@ -35,7 +35,7 @@ Ack contents and what the partner should do:
 | `STATUS=FAILED` | Processing failed; there is no result in `/inbox` | Resend or contact operations |
 | `STATUS=SIZE_MISMATCH` | A result exists, but the size does not match | Contact operations |
 
-Example ack: `STATUS=OK FILE=order-123.txt BYTES=1024 EXPECTED=n/a TIME=20261208-075448-158`
+Example ack: `STATUS=OK FILE=order-123.txt BYTES=1024 EXPECTED=1024 TIME=20261208-075448-158`
 
 ## 4. The operations side
 
@@ -45,7 +45,9 @@ Example ack: `STATUS=OK FILE=order-123.txt BYTES=1024 EXPECTED=n/a TIME=20261208
 
 ## 5. Rules and notes for partners
 
-- Use a unique file name for each submission. The same name and size counts as a duplicate; for files from SFTP, the same name alone counts as a duplicate, even if the content differs.
+- Use a unique file name for each submission. The same name with the same content (SHA-256) counts as a duplicate and is refused with a `DUPLICATE` ack. The same name with different content is processed as a new file.
+- File names may only contain letters, digits, dots, underscores and hyphens; anything else is refused at upload. Only `*.txt` is processed.
+- After a `FAILED` ack, resend under a new name, or ask operations to release the duplicate record for the same name.
 - Results are in `/inbox`, not in `/outbox`.
 - There is no push notification to the partner; the partner checks `/inbox/acks` themselves.
 - Only `*.txt` files in `/outbox` are collected.
@@ -60,7 +62,8 @@ sequenceDiagram
   participant M as MFT (bridge, src)
   participant A as ACE
   P->>S: upload file to /outbox
-  M->>S: fetch file (every 1 min), remove from /outbox
+  S->>M: hook: name check, SHA-256 dedup, move to the landing zone
+  M->>M: monitor landing picks the file up (seconds)
   M->>A: send through MFT.IN
   A->>M: result via MFT.OUT, ack via MFT.ACK
   M->>S: write /inbox/processed-... and /inbox/acks/ack-...

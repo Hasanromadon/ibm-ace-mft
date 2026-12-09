@@ -17,6 +17,7 @@ Status: ✅ diterapkan dan diuji di lab ini · ⚠️ sebagian · ⬜ belum (waj
 | 8 | Port hanya di localhost; container tanpa kapabilitas | ✅ | `127.0.0.1:` pada semua port; agent `cap_drop: ALL` + `no-new-privileges`. |
 | 9a | SFTP diperketat: `MAX_AUTH_TRIES=3`, MAC SHA-2 saja (bawaan SFTPGo), upload atomik (file separuh tidak terlihat), kuota/sesi per user | ✅ | Teruji: transfer partner tetap jalan. |
 | 9e | Isolasi partner | ✅ | Satu user per partner terkurung di `/srv/sftpgo/data/<id>`; partner hanya bisa `upload` ke `/outbox` dan `download` dari `/inbox` (tanpa hapus/timpa). Teruji: tidak bisa melihat folder lain, hapus ditolak, menulis ke `/inbox` ditolak. |
+| 9g | Dashboard operasi | ✅ | `dashboard.sh`: hanya 127.0.0.1, basic auth, token CSRF + cek Host/Origin, menolak kunci privat, tanpa shell dari input, audit log `logs/dashboard-audit.log`. Produksi: SSO dan peran. |
 | 9f | Onboarding terkontrol | ✅ | `onboard-partner.sh`/`offboard-partner.sh`: validasi ID dan jenis kunci (menolak kunci privat, RSA <3072), registri `partners/`. Lihat [PARTNERS.md](PARTNERS.md). |
 | 9b | Audit konfigurasi otomatis | ✅ | `./security-check.sh`: izin berkas rahasia, password default/pendek, rahasia di git, port, pengaturan SFTPGo, API admin wajib login. Exit 1 bila ada temuan. |
 | 9c | `authorityChecking=true` + `logAuthorityChecks=Failures`, grup FTEUSER/FTEAGENT | ⬜ | Rekomendasi IBM; kedua agent harus sama, perlu hak pada `SYSTEM.FTE.AUTH*` lalu `REFRESH SECURITY`. |
@@ -33,15 +34,15 @@ Status: ✅ diterapkan dan diuji di lab ini · ⚠️ sebagian · ⬜ belum (waj
 | 14 | Queue persisten, data di volume | ✅ | `DEFPSIST(YES)`, volume `mftqm-data`. |
 | 15 | Pesan gagal tidak hilang (backout) | ✅ | `MFT.IN.BACKOUT`, `BOTHRESH(3)`. |
 | 16 | Penanganan pesan racun | ✅ | Pesan gagal diproses ACE (3x) masuk `MFT.IN.BACKOUT`, flow `MftBackoutFlow` menyalinnya utuh ke `MFT.DEAD` dan mengirim ack FAILED; `alert.sh` memberi tahu. Pesan racun di `MFT.OUT` masih manual (runbook di bawah). |
-| 17 | Monitoring + alert (depth queue, agent mati, transfer gagal) | ✅ (skala POC) | `status.sh` + `alert.sh` (log, notifikasi macOS, webhook opsional; jadwal `launchd/`): container, kedalaman antrean, `MFT.DEAD`, umur pesan tertua >300 dtk, monitor hilang. Produksi: ekspor metrik MQ ke Prometheus. |
+| 17 | Monitoring + alert (kedalaman antrean, agent mati, transfer gagal) | ✅ (skala POC) | `status.sh` + `alert.sh` (log, notifikasi macOS, webhook opsional; jadwal `launchd/`): container, kedalaman antrean, `MFT.DEAD`, umur pesan tertua >300 dtk, monitor hilang, landing zone macet, **SLA per partner** (`expect_by`). `partner-stats.sh --prom` mengekspor metrik per partner dan antrean untuk Prometheus. |
 | 18 | HA: queue manager dan agent redundan | ⬜ | Native HA/multi-instance QM; agent aktif-pasif. |
-| 19 | Idempotensi / deteksi duplikat di ACE | ⚠️ | Kunci `nama|ukuran` dicatat setelah sukses; kembar dijawab ack DUPLICATE dan tidak diproses. Disimpan di memori ACE (2000 entri, hilang saat restart; untuk file dari SFTP ukuran tidak ada sehingga kunci = nama). Produksi: tabel dedup di DB. |
+| 19 | Idempotensi / deteksi duplikat | ✅ (skala POC) | Dua lapis: hook SFTPGo menolak kiriman identik (partner + nama + SHA-256) dengan registri persisten di volume; ACE menjaga kunci `partner|nama|ukuran` di memori. Produksi: tabel dedup di database. |
 
 ## Integritas & audit
 | # | Praktik | Status | Keterangan |
 |---|---|---|---|
 | 20 | Transfer log tersentral | ⚠️ | Log agent dan topic `SYSTEM.FTE` ada; belum ada MFT Logger ke DB/file terpusat. |
-| 21 | Checksum transfer | ⚠️ | MFT tidak menghitung checksum untuk tujuan antrean. Diganti verifikasi ukuran di ACE (jumlah byte pecahan vs ukuran asli; ack SIZE_MISMATCH bila beda) untuk jalur lokal; jalur SFTP: ukuran tidak dikirim bridge (EXPECTED=n/a). Uji MD5 isi dilakukan manual. |
+| 21 | Checksum / integritas transfer | ✅ (skala POC) | SHA-256 dihitung di tepi (dasar dedup) dan ukuran diverifikasi di ACE untuk semua jalur (SIZE_MISMATCH bila beda). MFT tidak menghitung checksum untuk tujuan antrean. Produksi: checksum dikirim partner (trailer/berkas .sha256) dan divalidasi. |
 | 22 | Enkripsi payload (PGP) untuk partner eksternal | ⬜ | Via ACE (PGP) atau exit pra/pasca-transfer. |
 
 ## Sumber

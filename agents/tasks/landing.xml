@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<request version="6.00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="FileTransfer.xsd">
+  <managedTransfer>
+    <originator><hostName>mft-lab</hostName><userID>mftlab</userID></originator>
+    <sourceAgent QMgr="MFTQM" agent="SRC"/>
+    <destinationAgent QMgr="MFTQM" agent="DEST"/>
+    <transferSet>
+      <item checksumMethod="none" mode="binary">
+        <source disposition="delete" recursive="false"><file>${FILEPATH}</file></source>
+        <destination type="queue"><queue delimiter="900K" delimiterType="size" setMqProps="true">MFT.IN@MFTQM</queue></destination>
+      </item>
+    </transferSet>
+  </managedTransfer>
+</request>

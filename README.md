@@ -9,16 +9,15 @@
 ```mermaid
 flowchart LR
   P["Partner<br/>SFTP /outbox, /inbox"]
-  BR["agent BRIDGE<br/>tarik tiap 1 menit"]
+  SF["SFTPGo<br/>hook: dedup SHA-256 + stage"]
+  LZ[("landing zone<br/>sftp/data/_landing")]
+  SRC["agent SRC<br/>monitor landing, ace-out, ace-ack"]
   QM[("MFTQM<br/>MFT.IN / MFT.OUT<br/>MFT.ACK / MFT.DEAD")]
-  ACE["ACE MftIntakeFlow<br/>proses, dedup, cek ukuran"]
-  SRC["agent SRC<br/>monitor ace-out, ace-ack"]
-  P -- file masuk --> BR -- MFT.IN --> QM
-  QM --> ACE
-  ACE -- hasil --> QM
-  ACE -- ack OK / DUPLICATE / FAILED --> QM
-  QM -- MFT.OUT, MFT.ACK --> SRC
-  SRC -- /inbox, /inbox/acks --> BR --> P
+  ACE["ACE MftIntakeFlow<br/>proses, routing partner, cek ukuran"]
+  BR["agent BRIDGE<br/>mengantar ke SFTP"]
+  P -- unggah /outbox --> SF --> LZ --> SRC -- MFT.IN --> QM --> ACE
+  ACE -- hasil + ack --> QM -- MFT.OUT, MFT.ACK --> SRC --> BR -- "/&lt;id&gt;/inbox" --> SF --> P
+  SF -. kirim ulang identik: ack DUPLICATE .-> P
   ACE -. gagal 3x .-> D[("MFT.DEAD<br/>+ alert")]
 ```
 
@@ -40,11 +39,11 @@ cp .env.example .env        # isi password acak
 # bangun BAR ACE (lihat bagian Integrasi ACE), lalu:
 docker-compose up -d
 ./setup-sftp.sh             # user layanan MFT di SFTPGo + folder internal
-./setup-monitors.sh         # monitor ace-out/ace-ack
+./setup-monitors.sh         # monitor landing/ace-out/ace-ack
 ./onboard-partner.sh acme acme.pub "Acme Corp"   # daftarkan partner (lihat PARTNERS.md)
 ./e2e-test.sh "halo"        # uji jalur lokal
 ```
-Alert terjadwal (macOS): `./install-alert.sh`.
+Alert terjadwal (macOS): `./install-alert.sh`. Audit keamanan: `./security-check.sh`. Dashboard partner: `./dashboard.sh` (http://127.0.0.1:8095, user `ops`, password `DASHBOARD_PASSWORD`). Statistik per partner: `./partner-stats.sh` (`--prom` untuk Prometheus).
 Audit keamanan konfigurasi: `./security-check.sh`.
 
 
@@ -93,7 +92,7 @@ flowchart LR
 - Node FileOutput tidak dipakai: nama propertinya tidak terverifikasi tanpa Toolkit. Bila butuh, susun lewat ACE Toolkit.
 
 ## SFTP bridge agent (`BRIDGE`)
-Agent protocol bridge menghubungkan MFT ke server SFTP (SFTPGo, `mft-sftp`, port host 2222, admin UI/API `127.0.0.1:8090`). Bridge masuk sebagai user layanan `mft-svc` (kunci SSH); tiap partner punya user sendiri yang terkurung di foldernya. Pendaftaran partner: [PARTNERS.md](PARTNERS.md).
+Agent protocol bridge menghubungkan MFT ke server SFTP (SFTPGo, `mft-sftp`, port host 2222, admin UI/API `127.0.0.1:8090`). Bridge hanya **mengantar** hasil dan ack ke SFTP (masuknya file lewat hook + landing zone, bukan polling); ia masuk sebagai user layanan `mft-svc` (kunci SSH); tiap partner punya user sendiri yang terkurung di foldernya. Pendaftaran partner: [PARTNERS.md](PARTNERS.md).
 - Config: `agents/bridge.json`; kredensial SFTP: `agents/credentials/bridgeagentcrede.json` (kunci SSH + `serverHostKey`, dirender `render-config.sh`; untuk produksi simpan di vault).
 - Folder partner di host: `sftp/data/<partner>/outbox` (partner menaruh file = `/outbox` bagi partner) dan `sftp/data/<partner>/inbox` (hasil dan `inbox/acks`, `/inbox` bagi partner). Bridge melihatnya sebagai `/<partner>/outbox` dan `/<partner>/inbox`.
 - Queue agent: `SYSTEM.FTE.*.BRIDGE` (ada di `mq/mftqm.mqsc`).
@@ -106,21 +105,19 @@ Agent protocol bridge menghubungkan MFT ke server SFTP (SFTPGo, `mft-sftp`, port
 ## Pemicu otomatis (`./setup-monitors.sh`)
 ```mermaid
 flowchart LR
-  O["partner: /&lt;id&gt;/outbox/*.txt"] -- "jadwal 1 menit, BRIDGE" --> IN[(MFT.IN)]
+  O["partner: /outbox/*.txt"] -- "hook SFTPGo (segera setelah unggahan selesai)" --> L["landing zone: &lt;id&gt;__&lt;unik&gt;__&lt;nama&gt;.txt"]
+  L -- "monitor landing, SRC (5 dtk)" --> IN[(MFT.IN)]
   IN --> ACE[ACE]
   ACE --> OUT[(MFT.OUT)]
   OUT -- "monitor ace-out, SRC" --> I["/&lt;id&gt;/inbox/processed-&lt;file&gt;"]
   ACE --> ACK[(MFT.ACK)]
   ACK -- "monitor ace-ack, SRC" --> A["/&lt;id&gt;/inbox/acks/"]
 ```
-- **Arah keluar (otomatis penuh, 5 detik):** monitor `ace-out` di SRC memantau `MFT.OUT` (`-tr completeGroups`). Nama file tujuan
-  diambil dari properti pesan `usr.fileName` yang diisi ACE lewat MQRFH2 (lihat ESQL). Task XML: `agents/tasks/ace-out.xml`.
-- **Arah masuk (polling 1 menit):** protocol bridge agent tidak mendukung `fteCreateMonitor` (batasan produk IBM), jadi dipakai
-  scheduled transfer berulang, satu per partner (`./sync-schedules.sh`), `/<partner>/outbox/*.txt` -> `MFT.IN` dengan `-sd delete`. Poll saat kosong hanya menghasilkan `BFGTL0064W`.
-  Interval minimum scheduled transfer adalah 1 menit; untuk polling lebih rapat gunakan agent standar atau node SFTP di ACE.
+- **Arah masuk (berbasis event):** hook SFTPGo (`sftp/hooks/on-upload.sh`) berjalan sinkron setelah unggahan selesai: memeriksa nama file (hanya `A-Za-z0-9._-`, `*.txt`), menghitung SHA-256, menolak kiriman ulang yang identik per partner (registri di `sftp/state/seen`, bertahan saat restart) dengan ack `DUPLICATE`, lalu memindahkan file secara atomik ke landing zone `sftp/data/_landing`. Satu monitor folder (`landing`, agent SRC, poll 5 detik) melayani semua partner dan mengirim file ke `MFT.IN` (dipecah 900 KiB). Tidak ada lagi jadwal tarik per partner.
+- **Arah keluar:** monitor `ace-out` di SRC memantau `MFT.OUT` (`-tr completeGroups`); nama file tujuan `<id>/inbox/processed-<file>` diisi ACE lewat properti `usr.fileName` (MQRFH2). Ack lewat monitor `ace-ack` ke `<id>/inbox/acks/`. Task XML: `agents/tasks/`.
+- Ukuran asli file sekarang tersedia (sumbernya agent biasa), jadi verifikasi ukuran berlaku juga untuk file partner (`EXPECTED` terisi).
 - Agar monitor diterima, user `app` butuh `setid` pada queue `SYSTEM.FTE.COMMAND.*` dan pada QMGR (sudah di `mq/mftqm.mqsc`).
 - `waitTimeToStart` agent dinaikkan ke 180 dtk karena start agent di emulasi bisa melewati 20 dtk.
-- Hapus jadwal: `fteListScheduledTransfers -p MFTQM` lalu `fteDeleteScheduledTransfer -p MFTQM -id <ID>` (di dalam container agent).
 
 ## POC
 

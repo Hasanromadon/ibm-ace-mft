@@ -9,16 +9,15 @@
 ```mermaid
 flowchart LR
   P["Partner<br/>SFTP /outbox, /inbox"]
-  BR["BRIDGE agent<br/>polls every 1 min"]
+  SF["SFTPGo<br/>hook: dedup SHA-256 + stage"]
+  LZ[("landing zone<br/>sftp/data/_landing")]
+  SRC["agent SRC<br/>monitor landing, ace-out, ace-ack"]
   QM[("MFTQM<br/>MFT.IN / MFT.OUT<br/>MFT.ACK / MFT.DEAD")]
-  ACE["ACE MftIntakeFlow<br/>process, dedup, size check"]
-  SRC["SRC agent<br/>monitors ace-out, ace-ack"]
-  P -- incoming file --> BR -- MFT.IN --> QM
-  QM --> ACE
-  ACE -- result --> QM
-  ACE -- ack OK / DUPLICATE / FAILED --> QM
-  QM -- MFT.OUT, MFT.ACK --> SRC
-  SRC -- /inbox, /inbox/acks --> BR --> P
+  ACE["ACE MftIntakeFlow<br/>process, partner routing, size check"]
+  BR["agent BRIDGE<br/>delivers to SFTP"]
+  P -- upload /outbox --> SF --> LZ --> SRC -- MFT.IN --> QM --> ACE
+  ACE -- hasil + ack --> QM -- MFT.OUT, MFT.ACK --> SRC --> BR -- "/&lt;id&gt;/inbox" --> SF --> P
+  SF -. identical re-send: DUPLICATE ack .-> P
   ACE -. failed 3x .-> D[("MFT.DEAD<br/>+ alert")]
 ```
 
@@ -40,12 +39,12 @@ cp .env.example .env        # fill in random passwords
 # build the ACE BAR (see "ACE integration"), then:
 docker-compose up -d
 ./setup-sftp.sh             # MFT service user in SFTPGo + internal folders
-./setup-monitors.sh         # ace-out/ace-ack monitors
+./setup-monitors.sh         # landing/ace-out/ace-ack monitors
 ./onboard-partner.sh acme acme.pub "Acme Corp"   # register a partner (see PARTNERS.en.md)
 ./e2e-test.sh "hello"       # test the local path
 ```
 Scheduled alerts (macOS): `./install-alert.sh`.
-Configuration security audit: `./security-check.sh`.
+Configuration security audit: `./security-check.sh`. Partner dashboard: `./dashboard.sh` (http://127.0.0.1:8095, user `ops`, password `DASHBOARD_PASSWORD`). Per-partner statistics: `./partner-stats.sh` (`--prom` for Prometheus).
 
 
 Stack: queue manager `MFTQM` + agents `SRC` and `DEST` + SFTP, via Podman.
@@ -93,7 +92,7 @@ flowchart LR
 - The FileOutput node is not used: its property names cannot be verified without the Toolkit. If you need it, build it in the ACE Toolkit.
 
 ## SFTP bridge agent (`BRIDGE`)
-The protocol bridge agent connects MFT to the SFTP server (SFTPGo, `mft-sftp`, host port 2222, admin UI/API `127.0.0.1:8090`). The bridge logs in as the service user `mft-svc` (SSH key); each partner has its own user, jailed to its folder. Registering partners: [PARTNERS.en.md](PARTNERS.en.md).
+The protocol bridge agent connects MFT to the SFTP server (SFTPGo, `mft-sftp`, host port 2222, admin UI/API `127.0.0.1:8090`). The bridge only **delivers** results and acks to SFTP (inbound files arrive through the hook + landing zone, not polling); it logs in as the service user `mft-svc` (SSH key); each partner has its own user, jailed to its folder. Registering partners: [PARTNERS.en.md](PARTNERS.en.md).
 - Config: `agents/bridge.json`; SFTP credentials: `agents/credentials/bridgeagentcrede.json` (SSH key + `serverHostKey`, rendered by `render-config.sh`; use a vault in production).
 - Partner folders on the host: `sftp/data/<partner>/outbox` (the partner drops files, `/outbox` to the partner) and `sftp/data/<partner>/inbox` (results and `inbox/acks`, `/inbox` to the partner). The bridge sees them as `/<partner>/outbox` and `/<partner>/inbox`.
 - Agent queues: `SYSTEM.FTE.*.BRIDGE` (defined in `mq/mftqm.mqsc`).
@@ -106,21 +105,19 @@ The protocol bridge agent connects MFT to the SFTP server (SFTPGo, `mft-sftp`, h
 ## Automatic triggers (`./setup-monitors.sh`)
 ```mermaid
 flowchart LR
-  O["partner: /&lt;id&gt;/outbox/*.txt"] -- "1-min schedule, BRIDGE" --> IN[(MFT.IN)]
+  O["partner: /outbox/*.txt"] -- "SFTPGo hook (right after the upload finishes)" --> L["landing zone: &lt;id&gt;__&lt;unique&gt;__&lt;name&gt;.txt"]
+  L -- "monitor landing, SRC (5 s)" --> IN[(MFT.IN)]
   IN --> ACE[ACE]
   ACE --> OUT[(MFT.OUT)]
   OUT -- "monitor ace-out, SRC" --> I["/&lt;id&gt;/inbox/processed-&lt;file&gt;"]
   ACE --> ACK[(MFT.ACK)]
   ACK -- "monitor ace-ack, SRC" --> A["/&lt;id&gt;/inbox/acks/"]
 ```
-- **Outbound (fully automatic, 5 seconds):** monitor `ace-out` on SRC watches `MFT.OUT` (`-tr completeGroups`). The destination file name
-  comes from the message property `usr.fileName`, which ACE sets through MQRFH2 (see the ESQL). Task XML: `agents/tasks/ace-out.xml`.
-- **Inbound (1-minute polling):** protocol bridge agents do not support `fteCreateMonitor` (an IBM product limit), so a repeating
-  scheduled transfer, one per partner (`./sync-schedules.sh`), `/<partner>/outbox/*.txt` -> `MFT.IN` with `-sd delete` is used. An empty poll only produces `BFGTL0064W`.
-  The minimum scheduled-transfer interval is 1 minute; for tighter polling use a standard agent or an SFTP node in ACE.
+- **Inbound (event-driven):** the SFTPGo hook (`sftp/hooks/on-upload.sh`) runs synchronously after an upload completes: it checks the file name (only `A-Za-z0-9._-`, `*.txt`), computes SHA-256, rejects an identical re-send per partner (registry in `sftp/state/seen`, survives restarts) with a `DUPLICATE` ack, then atomically moves the file into the landing zone `sftp/data/_landing`. One directory monitor (`landing`, agent SRC, 5-second poll) serves all partners and sends the file to `MFT.IN` (split in 900 KiB pieces). There are no per-partner polling schedules any more.
+- **Outbound:** monitor `ace-out` on SRC watches `MFT.OUT` (`-tr completeGroups`); the destination name `<id>/inbox/processed-<file>` is set by ACE through the `usr.fileName` property (MQRFH2). Acks go through monitor `ace-ack` to `<id>/inbox/acks/`. Task XML: `agents/tasks/`.
+- The original file size is now available (the source is a regular agent), so size verification also covers partner files (`EXPECTED` is filled in).
 - For monitors to be accepted, user `app` needs `setid` on the `SYSTEM.FTE.COMMAND.*` queues and on the QMGR (already in `mq/mftqm.mqsc`).
 - The agent `waitTimeToStart` is raised to 180 s because agent startup under emulation can exceed 20 s.
-- Remove a schedule: `fteListScheduledTransfers -p MFTQM`, then `fteDeleteScheduledTransfer -p MFTQM -id <ID>` (inside the agent container).
 
 ## POC
 

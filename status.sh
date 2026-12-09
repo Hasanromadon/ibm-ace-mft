@@ -28,10 +28,25 @@ done
 
 echo "== monitor"
 JVM='-Djava.util.prefs.systemRoot=/jprefs/.java/.systemPrefs -Djava.util.prefs.userRoot=/jprefs/.java/.userPrefs'
-podman exec -e BFG_DATA=/mnt/mftdata -e "BFG_JVM_PROPERTIES=$JVM" mft-agent-src /opt/mqm/mqft/bin/fteListMonitors -p MFTQM -ma SRC 2>&1 | grep -qi "ace-out" \
-  && echo "  ace-out: ada" || bad "monitor ace-out tidak ada (jalankan ./setup-monitors.sh)"
-podman exec -e BFG_DATA=/mnt/mftdata -e "BFG_JVM_PROPERTIES=$JVM" mft-agent-src /opt/mqm/mqft/bin/fteListMonitors -p MFTQM -ma SRC 2>&1 | grep -qi "ace-ack" \
-  && echo "  ace-ack: ada" || bad "monitor ace-ack tidak ada (jalankan ./setup-monitors.sh)"
+mons=$(podman exec -e BFG_DATA=/mnt/mftdata -e "BFG_JVM_PROPERTIES=$JVM" mft-agent-src /opt/mqm/mqft/bin/fteListMonitors -p MFTQM -ma SRC 2>&1)
+for m in ace-out ace-ack landing; do
+  echo "$mons" | grep -qi "$m" && echo "  $m: present" || bad "monitor $m is missing (run ./setup-monitors.sh)"
+done
+
+echo "== partners"
+# landing zone must drain quickly; files older than 2 minutes mean the landing monitor/agent is stuck
+old=$(find sftp/data/_landing -maxdepth 1 -name '*.txt' -mmin +2 2>/dev/null | wc -l | tr -d ' ')
+[ "$old" = 0 ] && echo "  landing zone: drained" || bad "landing zone holds $old file(s) older than 2 minutes (agent SRC / monitor landing stuck)"
+# SLA: partners with expect_by must have delivered today once that time has passed
+for f in partners/*.json; do [ -e "$f" ] || break
+  id=$(basename "$f" .json)
+  exp=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1])).get("expect_by",""))' "$f")
+  [ -n "$exp" ] || continue
+  last=$(cat sftp/state/last/$id 2>/dev/null || echo 0)
+  today=$(date +%Y-%m-%d); lastday=$([ "$last" -gt 0 ] && date -r "$last" +%Y-%m-%d || echo never)
+  if [ "$(date +%H:%M)" \> "$exp" ] && [ "$lastday" != "$today" ]; then bad "partner $id: no file received today (expected by $exp)"
+  else echo "  $id: SLA ok (expected by $exp)"; fi
+done
 
 echo "== transfer gagal (log agent SRC, 200 entri terakhir)"
 n=$(podman exec mft-agent-src sh -c 'tail -200 /mnt/mftdata/mqft/logs/MFTQM/agents/SRC/logs/transferlog0.json' | grep -c '"resultCode":"Failed"')

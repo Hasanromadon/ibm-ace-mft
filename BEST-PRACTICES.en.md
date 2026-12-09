@@ -17,6 +17,7 @@ Status: ✅ applied and tested in this lab · ⚠️ partial · ⬜ not yet (req
 | 8 | Ports on localhost only; containers without capabilities | ✅ | `127.0.0.1:` on all ports; agents `cap_drop: ALL` + `no-new-privileges`. |
 | 9a | SFTP tightened: `MAX_AUTH_TRIES=3`, SHA-2 MACs only (SFTPGo default), atomic uploads (a half-written file is never visible), per-user sessions/quota | ✅ | Tested: the partner transfer still works. |
 | 9e | Partner isolation | ✅ | One user per partner, jailed to `/srv/sftpgo/data/<id>`; a partner can only `upload` to `/outbox` and `download` from `/inbox` (no delete/overwrite). Tested: cannot see other folders, delete refused, writing to `/inbox` refused. |
+| 9g | Operations dashboard | ✅ | `dashboard.sh`: 127.0.0.1 only, basic auth, CSRF token + Host/Origin check, refuses private keys, no shell from input, audit log `logs/dashboard-audit.log`. Production: SSO and roles. |
 | 9f | Controlled onboarding | ✅ | `onboard-partner.sh`/`offboard-partner.sh`: validates the ID and key type (rejects private keys, RSA <3072), registry in `partners/`. See [PARTNERS.en.md](PARTNERS.en.md). |
 | 9b | Automated configuration audit | ✅ | `./security-check.sh`: secret file permissions, default/short passwords, secrets in git, ports, SFTPGo settings, admin API requires login. Exit 1 on findings. |
 | 9c | `authorityChecking=true` + `logAuthorityChecks=Failures`, FTEUSER/FTEAGENT groups | ⬜ | IBM recommendation; both agents must match, needs rights on `SYSTEM.FTE.AUTH*` then `REFRESH SECURITY`. |
@@ -33,15 +34,15 @@ Status: ✅ applied and tested in this lab · ⚠️ partial · ⬜ not yet (req
 | 14 | Persistent queues, data on volumes | ✅ | `DEFPSIST(YES)`, volume `mftqm-data`. |
 | 15 | Failed messages are not lost (backout) | ✅ | `MFT.IN.BACKOUT`, `BOTHRESH(3)`. |
 | 16 | Poison message handling | ✅ | Messages ACE fails to process (3×) go to `MFT.IN.BACKOUT`; flow `MftBackoutFlow` copies them intact to `MFT.DEAD` and sends a FAILED ack; `alert.sh` notifies. Poison messages on `MFT.OUT` are still manual (runbook below). |
-| 17 | Monitoring + alerts (queue depth, agent down, failed transfers) | ✅ (POC scale) | `status.sh` + `alert.sh` (log, macOS notification, optional webhook; schedule in `launchd/`): containers, queue depth, `MFT.DEAD`, oldest message age >300 s, missing monitors. Production: export MQ metrics to Prometheus. |
+| 17 | Monitoring + alerts (queue depth, agent down, failed transfers) | ✅ (POC scale) | `status.sh` + `alert.sh` (log, macOS notification, optional webhook; schedule in `launchd/`): containers, queue depth, `MFT.DEAD`, oldest message age >300 s, missing monitors, stuck landing zone, **per-partner SLA** (`expect_by`). `partner-stats.sh --prom` exports per-partner and queue metrics for Prometheus. |
 | 18 | HA: redundant queue manager and agents | ⬜ | Native HA/multi-instance QM; active-passive agents. |
-| 19 | Idempotency / duplicate detection in ACE | ⚠️ | The key `name|size` is recorded after success; duplicates get a DUPLICATE ack and are not processed. Kept in ACE memory (2000 entries, lost on restart; for SFTP files there is no size so the key = name). Production: a dedup table in a DB. |
+| 19 | Idempotency / duplicate detection | ✅ (POC scale) | Two layers: the SFTPGo hook refuses identical re-sends (partner + name + SHA-256) with a registry persisted on a volume; ACE keeps the key `partner|name|size` in memory. Production: a dedup table in a database. |
 
 ## Integrity and audit
 | # | Practice | Status | Notes |
 |---|---|---|---|
 | 20 | Centralized transfer log | ⚠️ | Agent logs and the `SYSTEM.FTE` topic exist; no MFT Logger to a central DB/file yet. |
-| 21 | Transfer checksum | ⚠️ | MFT computes no checksum for queue destinations. Replaced by size verification in ACE (chunk byte count vs original size; SIZE_MISMATCH ack when they differ) for the local path; SFTP path: the bridge does not send the size (EXPECTED=n/a). Content MD5 was checked manually. |
+| 21 | Transfer checksum / integrity | ✅ (POC scale) | SHA-256 is computed at the edge (basis of the dedup) and the size is verified in ACE on every path (SIZE_MISMATCH when different). MFT computes no checksum for queue destinations. Production: partner-supplied checksum (trailer/.sha256 file) validated on receipt. |
 | 22 | Payload encryption (PGP) for external partners | ⬜ | Via ACE (PGP) or pre/post-transfer exits. |
 
 ## Sources

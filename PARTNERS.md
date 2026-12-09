@@ -22,13 +22,21 @@ Setiap partner mendapat user SFTP sendiri (hanya kunci SSH), terkurung di folder
 - Admin UI/API SFTPGo ada di `127.0.0.1:8090` (password admin: `SFTPGO_ADMIN_PASSWORD` di `.env`).
 
 ## Bagaimana partner dikenali di hilir
-Bridge membaca `/<id>/outbox/<file>`; ACE mengambil `<id>` dari path itu, sehingga dedup per partner (nama file sama dari dua partner bukan duplikat), dan hasil/ack kembali ke `/<id>/inbox` dan `/<id>/inbox/acks`.
+Hook SFTPGo menamai file di landing zone `<id>__<unik>__<nama>.txt`; ACE mengambil `<id>` dari nama itu, sehingga dedup per partner (nama file sama dari dua partner bukan duplikat), dan hasil/ack kembali ke `/<id>/inbox` dan `/<id>/inbox/acks`.
 
 ## Teruji (2026-12-09)
 Dua partner dengan nama file sama masing-masing menerima hasil dan ack sendiri; unggah ulang menghasilkan `DUPLICATE` hanya untuk partner yang sama; file gagal menghasilkan ack `FAILED` di folder partner yang benar; file 2,5 MB utuh; satu partner tidak bisa melihat, membaca, menghapus, atau menulis di luar folder yang diizinkan; login password dan kunci partner lain ditolak; partner yang di-offboard tidak bisa login.
 
-## Batas yang diketahui (fase 1)
-- Bridge masih polling tiap menit, satu jadwal per partner. Untuk ratusan partner ini tidak skalabel: fase 2 menggantinya dengan pemicu berbasis event.
-- Dedup di memori ACE (fase 3: database).
+## Operasi harian
+- `./partner-stats.sh` (atau `--prom` untuk Prometheus): ack 24 jam (OK/DUPLICATE/FAILED/SIZE_MISMATCH), file menunggu, pengiriman terakhir per partner.
+- `./onboard-partner.sh <id> <kunci> "Nama" 18:00`: opsional jam pengiriman yang diharapkan; `status.sh` dan `alert.sh` memberi alert bila partner belum mengirim sampai jam itu.
+- `./forget-file.sh <id> <nama>`: membuka kunci duplikat agar partner bisa mengirim ulang file identik (mis. setelah ack FAILED diperbaiki).
+- `./dashboard.sh`: dashboard di `http://127.0.0.1:8095` (user `ops`, password `DASHBOARD_PASSWORD` di `.env`) untuk melihat status, mendaftarkan, dan mem-offboard partner.
+
+## Batas yang diketahui
+- Hanya `*.txt` yang diproses (POC); file lain dibiarkan di `/outbox`.
+- Dedup persisten di volume (bukan database) dan dedup ACE masih di memori; produksi: database.
+- File besar masih lewat antrean MQ dalam pecahan 900 KiB (bukan claim-check); untuk file ratusan MB pakai transfer file ke file.
+- Landing zone, registri dedup, dan monitor belum HA (produksi: penyimpanan bersama + beberapa node).
 - Pesan racun yang bukan pecahan pertama sebuah file tidak bisa dikaitkan ke partner; ack FAILED-nya masuk ke `local`.
 - Offboarding sengaja menyimpan file; hapus sesuai kebijakan retensi.

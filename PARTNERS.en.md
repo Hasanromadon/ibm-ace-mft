@@ -22,13 +22,21 @@ Each partner gets its own SFTP user (SSH key only), jailed to its own folder. Ev
 - The SFTPGo admin UI/API is on `127.0.0.1:8090` (admin password: `SFTPGO_ADMIN_PASSWORD` in `.env`).
 
 ## How the partner is identified downstream
-The bridge reads `/<id>/outbox/<file>`; ACE takes `<id>` from that path, so dedup is per partner (the same file name from two partners is not a duplicate), and results/acks go back to `/<id>/inbox` and `/<id>/inbox/acks`.
+The SFTPGo hook names the file in the landing zone `<id>__<unique>__<name>.txt`; ACE takes `<id>` from that name, so dedup is per partner (the same file name from two partners is not a duplicate), and results/acks go back to `/<id>/inbox` and `/<id>/inbox/acks`.
 
 ## Tested (2026-12-09)
 Two partners with the same file name each got their own result and ack; a re-upload gave `DUPLICATE` only for the same partner; a failed file gave a `FAILED` ack in the right partner folder; a 2.5 MB file round-tripped intact; one partner cannot list, read, delete or write outside its allowed folders; password login and another partner's key are refused; an offboarded partner cannot log in.
 
-## Known limits (phase 1)
-- The bridge still polls every minute, one schedule per partner. With hundreds of partners this does not scale: phase 2 replaces it with event-driven triggers.
-- Dedup lives in ACE memory (phase 3: database).
-- A poison message that is not the first chunk of a file cannot be attributed to a partner and its FAILED ack goes to `local`.
+## Daily operations
+- `./partner-stats.sh` (or `--prom` for Prometheus): 24-hour acks (OK/DUPLICATE/FAILED/SIZE_MISMATCH), waiting files, last delivery per partner.
+- `./onboard-partner.sh <id> <key> "Name" 18:00`: optional expected delivery time; `status.sh` and `alert.sh` alert when the partner has not delivered by then.
+- `./forget-file.sh <id> <name>`: releases the duplicate record so a partner can re-send an identical file (for example after a FAILED ack was fixed).
+- `./dashboard.sh`: dashboard at `http://127.0.0.1:8095` (user `ops`, password `DASHBOARD_PASSWORD` in `.env`) to see status and to register and offboard partners.
+
+## Known limits
+- Only `*.txt` is processed (POC); other files are left in `/outbox`.
+- Persistent dedup lives on a volume (not a database) and ACE dedup is still in memory; production: a database.
+- Large files still travel through MQ in 900 KiB pieces (no claim-check); for hundreds of MB use file-to-file transfer.
+- Landing zone, dedup registry and monitors are not HA yet (production: shared storage + several nodes).
+- A poison message that is not the first chunk of a file cannot be attributed to a partner; its FAILED ack goes to `local`.
 - Offboarding keeps the files on purpose; delete them per your retention policy.

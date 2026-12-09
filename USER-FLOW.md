@@ -12,9 +12,9 @@ Dokumen ini menjelaskan cara partner mengirim file dan mengambil hasilnya. Arsit
 
 ## 2. Yang terjadi otomatis
 
-1. Dalam paling lama 1 menit, MFT mengambil file dari `/outbox`. Folder menjadi kosong lagi sebagai tanda file sudah terambil.
+1. Begitu unggahan selesai, server memeriksa nama file dan membandingkan SHA-256 dengan kiriman Anda sebelumnya. Kiriman identik yang diulang langsung dijawab ack `DUPLICATE`. Selain itu file dipindah dari `/outbox` ke landing zone dan folder `/outbox` menjadi kosong lagi sebagai tanda file sudah terambil (dalam hitungan detik, tanpa menunggu jadwal).
 2. File dikirim ke ACE lewat antrean `MFT.IN`. File besar dipecah per 900 KiB.
-3. ACE memproses file: dedup, ubah ke huruf besar, cek ukuran (cek ukuran hanya untuk jalur lokal; file dari SFTP: `EXPECTED=n/a`).
+3. ACE memproses file: dedup, ubah ke huruf besar, cek ukuran (jumlah byte yang diterima dibandingkan dengan ukuran asli).
 4. Hasil dikirim ke `/inbox`, ack dikirim ke `/inbox/acks`.
 
 File kecil selesai dalam hitungan detik setelah diambil; file besar (beberapa MB) sedikit lebih lama.
@@ -35,7 +35,7 @@ Isi ack dan tindakan partner:
 | `STATUS=FAILED` | Gagal diproses; tidak ada hasil di `/inbox` | Kirim ulang atau hubungi tim operasi |
 | `STATUS=SIZE_MISMATCH` | Hasil ada, tetapi ukuran tidak cocok | Hubungi tim operasi |
 
-Contoh isi ack: `STATUS=OK FILE=order-123.txt BYTES=1024 EXPECTED=n/a TIME=20261208-075448-158`
+Contoh isi ack: `STATUS=OK FILE=order-123.txt BYTES=1024 EXPECTED=1024 TIME=20261208-075448-158`
 
 ## 4. Sisi tim operasi
 
@@ -45,7 +45,9 @@ Contoh isi ack: `STATUS=OK FILE=order-123.txt BYTES=1024 EXPECTED=n/a TIME=20261
 
 ## 5. Aturan dan catatan untuk partner
 
-- Gunakan nama file yang unik per kiriman. Nama dan ukuran yang sama dianggap duplikat; untuk file dari SFTP, nama yang sama saja sudah dianggap duplikat, walaupun isinya berbeda.
+- Gunakan nama file yang unik per kiriman. Kiriman dengan nama dan isi (SHA-256) yang sama dianggap duplikat dan ditolak dengan ack `DUPLICATE`. Nama yang sama dengan isi berbeda diproses sebagai file baru.
+- Nama file hanya boleh berisi huruf, angka, titik, garis bawah, dan tanda hubung; nama lain ditolak saat unggah. Hanya `*.txt` yang diproses.
+- Setelah ack `FAILED`, kirim ulang dengan nama baru, atau minta tim operasi membuka kunci duplikat untuk nama yang sama.
 - Hasil ada di `/inbox`, bukan di `/outbox`.
 - Tidak ada notifikasi push ke partner; partner memeriksa `/inbox/acks` sendiri.
 - Hanya file `*.txt` di `/outbox` yang diambil.
@@ -60,7 +62,8 @@ sequenceDiagram
   participant M as MFT (bridge, src)
   participant A as ACE
   P->>S: unggah file ke /outbox
-  M->>S: ambil file (tiap 1 menit), hapus dari /outbox
+  S->>M: hook: cek nama, dedup SHA-256, pindah ke landing zone
+  M->>M: monitor landing mengambil file (hitungan detik)
   M->>A: kirim lewat MFT.IN
   A->>M: hasil lewat MFT.OUT, ack lewat MFT.ACK
   M->>S: tulis /inbox/processed-... dan /inbox/acks/ack-...

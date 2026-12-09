@@ -11,6 +11,8 @@ data/**/*
 sftp/inbox/**/*
 sftp/outbox/*
 sftp/data/**
+sftp/state/**
+!sftp/data/.gitkeep
 !.gitkeep
 # partner registry holds real partner names: keep it out of the repo (see partners/example.json.sample)
 partners/*.json

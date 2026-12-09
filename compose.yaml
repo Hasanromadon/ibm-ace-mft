@@ -58,6 +58,7 @@ services:
     volumes:
       - ./agents/src.json:/mftagentcfg/src.json:ro,z      # only this agent's own config
       - ./data/src:/mountpath:z
+      - ./sftp/data/_landing:/mountpath/landing:z           # landing zone: files staged by the SFTP upload hook
       - agent-src-data:/mnt/mftdata
     healthcheck: &agent-health
       test: ["CMD-SHELL", "BFG_DATA=/mnt/mftdata /opt/mqm/mqft/bin/ftePingAgent -p MFTQM -w 25 $${MFT_AGENT_NAME} | grep -q BFGCL0793I"]
@@ -140,6 +141,9 @@ services:
       SFTPGO_SFTPD__KEYBOARD_INTERACTIVE_AUTHENTICATION: "false"
       SFTPGO_SFTPD__MAX_AUTH_TRIES: "3"
       SFTPGO_COMMON__UPLOAD_MODE: "1"                              # atomic: a partial upload is never visible under its final name
+      SFTPGO_COMMON__ACTIONS__EXECUTE_ON: upload                   # post-upload hook: dedup + stage into the landing zone
+      SFTPGO_COMMON__ACTIONS__EXECUTE_SYNC: upload
+      SFTPGO_COMMON__ACTIONS__HOOK: /usr/local/bin/on-upload.sh
       SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: "true"
       SFTPGO_DEFAULT_ADMIN_USERNAME: admin
       SFTPGO_DEFAULT_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:?fill in .env}
@@ -149,6 +153,8 @@ services:
     volumes:
       - ./sftp/data:/srv/sftpgo/data:z                      # /srv/sftpgo/data/<partner>/{outbox,inbox}
       - sftpgo-state:/var/lib/sftpgo                        # user database
+      - ./sftp/state:/srv/sftpgo/state:z                    # dedup registry (survives restarts)
+      - ./sftp/hooks/on-upload.sh:/usr/local/bin/on-upload.sh:ro,z
       - ./sftp/hostkeys/ssh_host_rsa_key:/etc/sftpgo/keys/ssh_host_rsa_key:ro,z
     pids_limit: 256
     logging: *log
