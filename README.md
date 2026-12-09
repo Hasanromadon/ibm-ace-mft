@@ -2,6 +2,26 @@
 
 > Lab/POC untuk belajar, **bukan** siap produksi (tanpa HA, tanpa TLS; lihat [POC.md](POC.md) dan [BEST-PRACTICES.md](BEST-PRACTICES.md)). Dokumentasi berbahasa Indonesia.
 
+## Arsitektur
+
+```mermaid
+flowchart LR
+  P["Partner<br/>SFTP /outbox, /inbox"]
+  BR["agent BRIDGE<br/>tarik tiap 1 menit"]
+  QM[("MFTQM<br/>MFT.IN / MFT.OUT<br/>MFT.ACK / MFT.DEAD")]
+  ACE["ACE MftIntakeFlow<br/>proses, dedup, cek ukuran"]
+  SRC["agent SRC<br/>monitor ace-out, ace-ack"]
+  P -- file masuk --> BR -- MFT.IN --> QM
+  QM --> ACE
+  ACE -- hasil --> QM
+  ACE -- ack OK / DUPLICATE / FAILED --> QM
+  QM -- MFT.OUT, MFT.ACK --> SRC
+  SRC -- /inbox, /inbox/acks --> BR --> P
+  ACE -. gagal 3x .-> D[("MFT.DEAD<br/>+ alert")]
+```
+
+Rincian alur, ack, dan hasil uji: [POC.md](POC.md). Alur dari sisi partner: [USER-FLOW.md](USER-FLOW.md).
+
 ## Prasyarat
 - Podman + `docker-compose` (di macOS: podman machine; image amd64 berjalan lewat emulasi).
 - Biner IBM **tidak disertakan** di repo ini. Unduh sendiri dari IBM (ACE 13.0.5.2 Linux x64 dan MQ Client Redistributable 9.2.0.44) dan letakkan di `ace/image/`, lalu bangun image:
