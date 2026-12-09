@@ -70,8 +70,12 @@ ls data/dest
 - Peringatan BFGDM0110W (resource monitor) diabaikan; perlu setting identity context bila memakai monitor folder.
 
 ## Integrasi ACE (aplikasi `MFT_INTAKE_APP`, flow `MftIntakeFlow`)
-```
-file --MFT(SRC->DEST, -dq)--> queue MFT.IN --ACE: MQInput -> Compute(ESQL) -> MQOutput--> queue MFT.OUT --MFT(-sq)--> file
+```mermaid
+flowchart LR
+  F1[file] -- "MFT SRC→DEST, -dq" --> IN[(MFT.IN)]
+  IN --> ACE["ACE: MQInput → Compute (ESQL) → MQOutput"]
+  ACE --> OUT[(MFT.OUT)]
+  OUT -- "MFT -sq" --> F2[file]
 ```
 - ACE server: container `mft-ace` (image `custom-ace-server:13.0.5.2-mq`), admin 7601, HTTP 7801.
 - Sumber ada di `ace/MFT_INTAKE_APP`; BAR di `ace/bars/`. Rebuild BAR (container sementara sebagai root, karena `ibmint` butuh registry):
@@ -94,8 +98,14 @@ Agent protocol bridge menghubungkan MFT ke server SFTP partner (`mft-sftp`, port
 - Log "Command not found" saat start berasal dari `cleanOnStart` dan tidak berbahaya.
 
 ## Pemicu otomatis (`./setup-monitors.sh`)
-```
-partner menaruh /outbox/*.txt --[jadwal 1 menit, BRIDGE]--> MFT.IN --ACE--> MFT.OUT --[monitor ace-out, SRC]--> /inbox/processed-<ts>.txt
+```mermaid
+flowchart LR
+  O["partner: /outbox/*.txt"] -- "jadwal 1 menit, BRIDGE" --> IN[(MFT.IN)]
+  IN --> ACE[ACE]
+  ACE --> OUT[(MFT.OUT)]
+  OUT -- "monitor ace-out, SRC" --> I["/inbox/processed-&lt;ts&gt;.txt"]
+  ACE --> ACK[(MFT.ACK)]
+  ACK -- "monitor ace-ack, SRC" --> A["/inbox/acks/"]
 ```
 - **Arah keluar (otomatis penuh, 5 detik):** monitor `ace-out` di SRC memantau `MFT.OUT` (`-tr completeGroups`). Nama file tujuan
   diambil dari properti pesan `usr.fileName` yang diisi ACE lewat MQRFH2 (lihat ESQL). Task XML: `agents/tasks/ace-out.xml`.
