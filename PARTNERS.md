@@ -50,7 +50,7 @@ Catatan lab: kunci privat gateway tidak diberi passphrase dan disimpan di volume
 ## Batas yang diketahui
 - Hanya `*.txt` yang diproses (POC); file lain dibiarkan di `/outbox`.
 - Dedup persisten di volume (bukan database) dan dedup ACE masih di memori; produksi: database.
-- File besar masih lewat antrean MQ dalam pecahan 900 KiB (bukan claim-check); untuk file ratusan MB pakai transfer file ke file.
+- File besar masih lewat antrean MQ dalam pecahan 900 KiB (bukan claim-check). Pecahan tidak bisa diperbesar: MFT membatasi pesan ke antrean tujuan maksimal 1 MiB (`BFGIO0205E`, diuji dengan 3500K; transfer gagal dan ack `SIZE_MISMATCH` dengan hasil 0 byte). Untuk file ratusan MB jalur yang benar adalah claim-check (file dipindah file ke file, MQ hanya membawa referensi, ACE membaca file dengan node FileInput/FileRead secara streaming). Itu belum dibangun: butuh alur ACE yang disusun di Toolkit, dan belum diuji di lab.
 - Landing zone, registri dedup, dan monitor belum HA (produksi: penyimpanan bersama + beberapa node).
 - Pesan racun yang bukan pecahan pertama sebuah file tidak bisa dikaitkan ke partner; ack FAILED-nya masuk ke `local`.
 - Uji beban lab (`./loadtest.sh 20 5`: 20 partner x 5 file, emulasi amd64 di arm64): 100/100 hasil dan 100/100 ack sampai dalam 561 detik (sekitar 11 file/menit; bukan angka produksi). Dua kesalahan konfigurasi yang ditemukan uji ini sudah diperbaiki: batas koneksi per IP SFTPGo (20, kini 200) dan tugas monitor `ace-ack` yang membaca seluruh antrean tanpa GroupId (kini tiap ack satu grup, seperti `ace-out`). Uji beban jauh di atas ini belum dilakukan.
