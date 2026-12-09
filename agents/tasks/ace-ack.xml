@@ -6,7 +6,7 @@
     <destinationAgent agent="BRIDGE" QMgr="MFTQM"/>
     <transferSet>
       <item mode="binary" checksumMethod="none">
-        <source><queue>MFT.ACK</queue></source>
+        <source><queue useGroups="true" groupId="${GROUPID}">MFT.ACK</queue></source>
         <destination type="file" exist="overwrite"><file>/${fileName}</file></destination>
       </item>
     </transferSet>

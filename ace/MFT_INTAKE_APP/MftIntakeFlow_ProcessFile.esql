@@ -54,6 +54,9 @@ CREATE COMPUTE MODULE MftIntakeFlow_ProcessFile
 				IF an = '' THEN SET an = ts; END IF;
 				SET OutputRoot.MQMD.Version = 2;
 				SET OutputRoot.MQMD.Format = 'MQHRF2';
+				-- each ack is its own one-message group: MFT monitors (completeGroups) need a GroupId to pick up concurrent acks one by one
+				SET OutputRoot.MQMD.GroupId = SUBSTRING(UUIDASBLOB || UUIDASBLOB FROM 1 FOR 24);
+				SET OutputRoot.MQMD.MsgFlags = 24;
 				SET OutputRoot.MQRFH2.Version = 2;
 				SET OutputRoot.MQRFH2.Format = 'MQSTR';
 				SET OutputRoot.MQRFH2.NameValueCCSID = 1208;
@@ -135,6 +138,9 @@ CREATE COMPUTE MODULE MftIntakeFlow_ProcessFile
 			IF an = '' THEN SET an = ts; END IF;
 			SET OutputRoot.MQMD.Version = 2;
 			SET OutputRoot.MQMD.Format = 'MQHRF2';
+			-- each ack is its own one-message group: MFT monitors (completeGroups) need a GroupId to pick up concurrent acks one by one
+			SET OutputRoot.MQMD.GroupId = SUBSTRING(UUIDASBLOB || UUIDASBLOB FROM 1 FOR 24);
+			SET OutputRoot.MQMD.MsgFlags = 24;
 			SET OutputRoot.MQRFH2.Version = 2;
 			SET OutputRoot.MQRFH2.Format = 'MQSTR';
 			SET OutputRoot.MQRFH2.NameValueCCSID = 1208;

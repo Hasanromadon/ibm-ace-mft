@@ -15,8 +15,8 @@ t1=$(date +%s)
 for i in $(seq 1 $N); do send $i & [ $(( i % 10 )) = 0 ] && wait; done; wait
 echo "uploads done in $(( $(date +%s)-t1 )) s; waiting for acks..."
 W=$((N*M)); for k in $(seq 1 120); do
-  d=$(ls sftp/data/lt-*/inbox/acks/ 2>/dev/null | grep -c "^ack-.*-OK-")
-  [ "$d" -ge "$W" ] && break; sleep 10; done
-echo "acks OK: $d / $W after $(( $(date +%s)-t1 )) s total (end to end)"
+  d=$(ls sftp/data/lt-*/inbox/acks/ 2>/dev/null | grep -c "^ack-.*-OK-"); r=$(ls sftp/data/lt-*/inbox/ 2>/dev/null | grep -c "^processed-.*-$RUN.txt$")
+  [ "$d" -ge "$W" ] && [ "$r" -ge "$W" ] && break; sleep 10; done
+echo "results: $r / $W; acks OK: $d / $W after $(( $(date +%s)-t1 )) s total (end to end)"
 fails=$(ls sftp/data/lt-*/inbox/acks/ 2>/dev/null | grep -c FAILED); echo "FAILED acks: $fails"
 for i in $(seq 1 $N); do ./offboard-partner.sh "lt-$i" >/dev/null 2>&1; done; rm -rf sftp/data/lt-*; rm -f partners/archive/lt-*
