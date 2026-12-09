@@ -1,0 +1,24 @@
+CREATE COMPUTE MODULE MftBackoutFlow_Handle
+	CREATE FUNCTION Main() RETURNS BOOLEAN
+	BEGIN
+		-- Pesan yang gagal diproses ACE (3x percobaan): simpan utuh ke MFT.DEAD dan kirim ack FAILED ke MFT.ACK
+		DECLARE ts CHARACTER CAST(CURRENT_TIMESTAMP AS CHARACTER FORMAT 'yyyyMMdd-HHmmss-SSS');
+		DECLARE name CHARACTER COALESCE(InputRoot.MQRFH2.usr.WMQFTEFileName, '');
+		WHILE CONTAINS(name, '/') DO
+			SET name = SUBSTRING(name AFTER '/');
+		END WHILE;
+		IF name = '' THEN SET name = ts; END IF;
+		SET OutputRoot = InputRoot;
+		PROPAGATE TO TERMINAL 'out' DELETE DEFAULT;
+		SET OutputRoot.MQMD.Version = 2;
+		SET OutputRoot.MQMD.Format = 'MQHRF2';
+		SET OutputRoot.MQRFH2.Version = 2;
+		SET OutputRoot.MQRFH2.Format = 'MQSTR';
+		SET OutputRoot.MQRFH2.NameValueCCSID = 1208;
+		SET OutputRoot.MQRFH2.CodedCharSetId = 1208;
+		SET OutputRoot.MQRFH2.usr.fileName = 'ack-' || name || '-FAILED-' || ts || '.txt';
+		SET OutputRoot.BLOB.BLOB = CAST('STATUS=FAILED FILE=' || name || ' TIME=' || ts || ' DETAIL=gagal diproses ACE, salinan di MFT.DEAD' || CAST(X'0A' AS CHARACTER CCSID 1208) AS BLOB CCSID 1208);
+		PROPAGATE TO TERMINAL 'out1' DELETE DEFAULT;
+		RETURN FALSE;
+	END;
+END MODULE;

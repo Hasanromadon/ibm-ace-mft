@@ -1,0 +1,97 @@
+# Lab IBM MQ MFT + IBM ACE
+
+> Lab/POC untuk belajar, **bukan** siap produksi (tanpa HA, tanpa TLS; lihat [POC.md](POC.md) dan [BEST-PRACTICES.md](BEST-PRACTICES.md)). Dokumentasi berbahasa Indonesia.
+
+## Prasyarat
+- Podman + `docker-compose` (di macOS: podman machine; image amd64 berjalan lewat emulasi).
+- Biner IBM **tidak disertakan** di repo ini. Unduh sendiri dari IBM (ACE 13.0.5.2 Linux x64 dan MQ Client Redistributable 9.2.0.44) dan letakkan di `ace/image/`, lalu bangun image:
+  `podman build --platform linux/amd64 -t custom-ace-server:13.0.5.2-mq ace/image`
+  (`compose.yaml` memakai nama `localhost/custom-ace-server:13.0.5.2-mq`). Image MQ/mqmft yang dipakai adalah edisi Developer IBM; baca dan setujui lisensinya sendiri.
+- Atur ulang `compose.yaml` bila tag atau digest image berbeda.
+
+## Mulai cepat
+```bash
+mkdir -p data/src data/dest data/ace-out sftp/inbox/acks sftp/outbox logs && chmod -R 777 data sftp/inbox sftp/outbox
+cp .env.example .env        # isi password acak
+./setup-keys.sh             # buat kunci SSH lab
+./render-config.sh          # render config agent
+# bangun BAR ACE (lihat bagian Integrasi ACE), lalu:
+docker-compose up -d
+./setup-monitors.sh         # monitor + jadwal tarik
+./e2e-test.sh "halo"        # uji
+```
+Alert terjadwal (macOS): `./install-alert.sh`.
+
+Stack: queue manager `MFTQM` + agent `SRC` + agent `DEST` + SFTP, via Podman.
+Image: `icr.io/ibm-messaging/mq`, `icr.io/ibm-messaging/mqmft` (developer, hanya untuk mesin pengembang), `atmoz/sftp`.
+
+## Jalankan
+```bash
+export DOCKER_HOST="unix://$(podman machine inspect podman-machine-default --format '{{.ConnectionInfo.PodmanSocket.Path}}')"
+docker-compose up -d
+```
+
+## Uji transfer SRC -> DEST
+```bash
+echo hello > data/src/test1.txt
+podman exec -e BFG_DATA=/mnt/mftdata \
+  -e BFG_JVM_PROPERTIES="-Djava.util.prefs.systemRoot=/jprefs/.java/.systemPrefs -Djava.util.prefs.userRoot=/jprefs/.java/.userPrefs" \
+  mft-agent-src /opt/mqm/mqft/bin/fteCreateTransfer -w -p MFTQM -sa SRC -sm MFTQM -da DEST -dm MFTQM \
+  -df /mountpath/test1.txt /mountpath/test1.txt
+ls data/dest
+```
+
+## Catatan
+- Port host: MQ 1415 (bukan 1414, dipakai lab ibm-ace), console 9444, SFTP 2222.
+- `entrypoint` agent memakai `exec -a mftagent`: `runagent` menghitung "runagent" di `ps` dan gagal di emulasi
+  qemu (amd64 di VM arm64) karena path tampil 2x. Hapus bila berjalan di host amd64 native.
+- Semua password berasal dari `.env` (tidak ada default). Lab ini hanya untuk mesin lokal.
+- Volume agent: data/src -> /mountpath (SRC), data/dest -> /mountpath (DEST). Gunakan path absolut dalam transfer.
+- Peringatan BFGDM0110W (resource monitor) diabaikan; perlu setting identity context bila memakai monitor folder.
+
+## Integrasi ACE (aplikasi `MFT_INTAKE_APP`, flow `MftIntakeFlow`)
+```
+file --MFT(SRC->DEST, -dq)--> queue MFT.IN --ACE: MQInput -> Compute(ESQL) -> MQOutput--> queue MFT.OUT --MFT(-sq)--> file
+```
+- ACE server: container `mft-ace` (image `custom-ace-server:13.0.5.2-mq`), admin 7601, HTTP 7801.
+- Sumber ada di `ace/MFT_INTAKE_APP`; BAR di `ace/bars/`. Rebuild BAR (container sementara sebagai root, karena `ibmint` butuh registry):
+  `podman run --rm --user root --platform linux/amd64 --entrypoint /bin/bash -v $PWD/ace:/src:z localhost/custom-ace-server:13.0.5.2-mq -c 'source /opt/ibm/ace-13.0.5.2/server/bin/mqsiprofile; mkdir -p /tmp/ws && cp -r /src/MFT_INTAKE_APP /tmp/ws/; ibmint package --input-path /tmp/ws --project MFT_INTAKE_APP --output-bar-file /src/bars/mft-intake.bar'`
+  lalu `docker-compose rm -sf ace && docker-compose up -d ace`.
+- Entrypoint ACE membuka izin `/var/mqsi` (sudo) agar `mqsibar`/`mqsisetdbparms` jalan sebagai `aceuser`; kredensial MQ disimpan sebagai security identity `mqsi mq::mftMQ`.
+- Pesan gagal diproses masuk `MFT.IN.BACKOUT` (BOTHRESH 3).
+- Uji cepat: `./e2e-test.sh "isi kiriman"`.
+- Node FileOutput tidak dipakai: nama propertinya tidak terverifikasi tanpa Toolkit. Bila butuh, susun lewat ACE Toolkit.
+
+## SFTP bridge agent (`BRIDGE`)
+Agent protocol bridge menghubungkan MFT ke server SFTP partner (`mft-sftp`, port host 2222, user `partner`, autentikasi kunci SSH, hanya lab).
+- Config: `agents/bridge.json`; kredensial SFTP: `agents/credentials/bridgeagentcrede.json` (kunci SSH + `serverHostKey`, dirender `render-config.sh`; untuk produksi simpan di vault).
+- Folder partner di host: `sftp/inbox` (kita kirim ke partner = `/inbox`) dan `sftp/outbox` (partner menaruh file = `/outbox`).
+- Queue agent: `SYSTEM.FTE.*.BRIDGE` (ada di `mq/mftqm.mqsc`).
+- Contoh (jalankan lewat `podman exec ... mft-agent-src fteCreateTransfer`, lihat `e2e-test.sh`):
+  - kirim ke partner: `-sa SRC -da BRIDGE -df /inbox/x.txt /mountpath/x.txt`
+  - ambil dari partner: `-sa BRIDGE -da DEST -df /mountpath/x.txt /outbox/x.txt`
+  - partner -> ACE: `-sa BRIDGE -da DEST -dq MFT.IN@MFTQM /outbox/x.txt`, hasil ACE ke partner: `-sa SRC -sq MFT.OUT@MFTQM -da BRIDGE -df /inbox/x.processed.txt`
+- Log "Command not found" saat start berasal dari `cleanOnStart` dan tidak berbahaya.
+
+## Pemicu otomatis (`./setup-monitors.sh`)
+```
+partner menaruh /outbox/*.txt --[jadwal 1 menit, BRIDGE]--> MFT.IN --ACE--> MFT.OUT --[monitor ace-out, SRC]--> /inbox/processed-<ts>.txt
+```
+- **Arah keluar (otomatis penuh, 5 detik):** monitor `ace-out` di SRC memantau `MFT.OUT` (`-tr completeGroups`). Nama file tujuan
+  diambil dari properti pesan `usr.fileName` yang diisi ACE lewat MQRFH2 (lihat ESQL). Task XML: `agents/tasks/ace-out.xml`.
+- **Arah masuk (polling 1 menit):** protocol bridge agent tidak mendukung `fteCreateMonitor` (batasan produk IBM), jadi dipakai
+  scheduled transfer berulang `/outbox/*.txt` -> `MFT.IN` dengan `-sd delete`. Poll saat kosong hanya menghasilkan `BFGTL0064W`.
+  Interval minimum scheduled transfer adalah 1 menit; untuk polling lebih rapat gunakan agent standar atau node SFTP di ACE.
+- Agar monitor diterima, user `app` butuh `setid` pada queue `SYSTEM.FTE.COMMAND.*` dan pada QMGR (sudah di `mq/mftqm.mqsc`).
+- `waitTimeToStart` agent dinaikkan ke 180 dtk karena start agent di emulasi bisa melewati 20 dtk.
+- Hapus jadwal: `fteListScheduledTransfers -p MFTQM` lalu `fteDeleteScheduledTransfer -p MFTQM -id <ID>` (di dalam container agent).
+
+## POC
+
+Ringkasan arsitektur, alur, hasil uji, dan langkah menjalankan ulang ada di [POC.md](POC.md). Konfigurasi rahasia: salin `.env.example` ke `.env`, lalu jalankan `./render-config.sh` sebelum `docker-compose up -d`.
+
+Alur dari sisi partner (kirim, ambil hasil, arti ack): [USER-FLOW.md](USER-FLOW.md).
+
+## Lisensi
+
+[MIT](LICENSE) untuk kode dan konfigurasi di repo ini. Perangkat lunak IBM tidak disertakan; lihat [NOTICE.md](NOTICE.md).

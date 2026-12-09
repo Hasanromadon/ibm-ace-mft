@@ -1,0 +1,157 @@
+# Lab IBM MQ MFT + ACE + SFTP (podman). Rahasia ada di .env (lihat .env.example), config agent dibuat ./render-config.sh
+# Image dipin ke digest (tag hanya untuk dibaca manusia); perbarui digest dengan sengaja saat upgrade.
+# Lisensi image MQ/mqmft: Developer, hanya untuk mesin pengembang.
+x-agent-common: &agent-common
+  image: icr.io/ibm-messaging/mqmft@sha256:f18be5682fe4dd2f266cb4c4a0bb6fef47876916cc7e0711c2ab5dda9f5d54d9   # mqmft:latest (10.0.1.0)
+  platform: linux/amd64
+  restart: unless-stopped
+  # Workaround emulasi amd64 (qemu-user) di VM arm64: runagent menghitung "runagent" di `ps` dan menolak jalan
+  # bila muncul 2x. Ganti argv[0] agar hanya 1x. Hapus bila host amd64 native.
+  entrypoint: ["/bin/bash", "-c", "exec -a mftagent /run/runagent"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  logging: &log { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+  stop_grace_period: 60s
+  environment: &agent-env
+    LICENSE: accept
+    MFT_LOG_LEVEL: info
+    BFG_JVM_PROPERTIES: "-Djava.util.prefs.systemRoot=/jprefs/.java/.systemPrefs -Djava.util.prefs.userRoot=/jprefs/.java/.userPrefs"
+
+services:
+  mftqm:
+    image: icr.io/ibm-messaging/mq@sha256:2cb02e7991ac9fc44d10ba4e353abdc1402ec1667243b74a4574df5f274d7907   # mq:latest (10.0.0.0)
+    container_name: mftqm
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      LICENSE: accept
+      MQ_QMGR_NAME: MFTQM
+      MQ_APP_PASSWORD: ${MQ_APP_PASSWORD:?isi di .env}
+      MQ_ADMIN_PASSWORD: ${MQ_ADMIN_PASSWORD:?isi di .env}
+    ports:
+      - "127.0.0.1:1415:1414"   # hanya localhost; antar-container lewat jaringan internal. 1414/9443 dipakai lab ibm-ace
+      - "127.0.0.1:9444:9443"
+    volumes:
+      - ./mq/mftqm.mqsc:/etc/mqm/10-mftqm.mqsc:ro,z
+      - ./mq/90-hardening.mqsc:/etc/mqm/90-hardening.mqsc:ro,z
+      - mftqm-data:/mnt/mqm
+    pids_limit: 1024
+    logging: *log
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'DISPLAY QLOCAL(SYSTEM.FTE.COMMAND.DEST)' | runmqsc MFTQM | grep -q QUEUE"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  agent-src:
+    <<: *agent-common
+    container_name: mft-agent-src
+    depends_on:
+      mftqm: { condition: service_healthy }
+    environment:
+      <<: *agent-env
+      MFT_AGENT_NAME: SRC
+      MFT_AGENT_CONFIG_FILE: /mftagentcfg/src.json
+    volumes:
+      - ./agents/src.json:/mftagentcfg/src.json:ro,z      # hanya config milik agent ini
+      - ./data/src:/mountpath:z
+      - agent-src-data:/mnt/mftdata
+    healthcheck: &agent-health
+      test: ["CMD-SHELL", "BFG_DATA=/mnt/mftdata /opt/mqm/mqft/bin/ftePingAgent -p MFTQM -w 25 $${MFT_AGENT_NAME} | grep -q BFGCL0793I"]
+      interval: 60s
+      timeout: 45s
+      retries: 3
+      start_period: 300s
+
+  agent-dest:
+    <<: *agent-common
+    container_name: mft-agent-dest
+    depends_on:
+      mftqm: { condition: service_healthy }
+    environment:
+      <<: *agent-env
+      MFT_AGENT_NAME: DEST
+      MFT_AGENT_CONFIG_FILE: /mftagentcfg/dest.json
+    volumes:
+      - ./agents/dest.json:/mftagentcfg/dest.json:ro,z
+      - ./data/dest:/mountpath:z
+      - agent-dest-data:/mnt/mftdata
+    healthcheck: *agent-health
+
+  agent-bridge:
+    <<: *agent-common
+    container_name: mft-agent-bridge
+    depends_on:
+      mftqm: { condition: service_healthy }
+      sftp: { condition: service_healthy }
+    environment:
+      <<: *agent-env
+      MFT_AGENT_NAME: BRIDGE
+      MFT_AGENT_CONFIG_FILE: /mftagentcfg/bridge.json
+    volumes:
+      - ./agents/bridge.json:/mftagentcfg/bridge.json:ro,z
+      - ./agents/credentials/bridgeagentcrede.json:/mnt/credentials/bridgeagentcrede.json:ro,z   # kunci privat tidak ikut ter-mount
+      - agent-bridge-data:/mnt/mftdata
+    healthcheck: *agent-health
+
+  ace:
+    image: localhost/custom-ace-server:13.0.5.2-mq
+    container_name: mft-ace
+    platform: linux/amd64
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "/entrypoint.sh"]
+    depends_on:
+      mftqm: { condition: service_healthy }
+    environment:
+      LICENSE: accept
+      ACE_SERVER_NAME: MFT_ACE
+      MQ_USER: app
+      MQ_PASSWORD: ${MQ_APP_PASSWORD:?isi di .env}
+    ports:
+      - "127.0.0.1:7601:7600"   # admin REST / web UI (7600 dipakai lab ibm-ace)
+      - "127.0.0.1:7801:7800"
+    volumes:
+      - ./ace/entrypoint.sh:/entrypoint.sh:ro,z
+      - ./ace/bars:/bars:ro,z
+      - ./data/ace-out:/home/aceuser/mftout:z
+    pids_limit: 1024
+    logging: *log
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -skf -o /dev/null https://localhost:7600/apiv2/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
+  sftp:
+    image: docker.io/atmoz/sftp@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372   # atmoz/sftp:alpine
+    container_name: mft-sftp
+    platform: linux/amd64
+    restart: unless-stopped
+    command: partner::1001:100:inbox,outbox   # tanpa password; hanya kunci SSH
+    ports:
+      - "127.0.0.1:2222:22"
+    volumes:
+      - ./sftp/inbox:/home/partner/inbox:z
+      - ./sftp/outbox:/home/partner/outbox:z
+      - ./sftp/keys/partner.pub:/home/partner/.ssh/keys/partner.pub:ro,z
+      - ./sftp/hostkeys/ssh_host_rsa_key:/etc/ssh/ssh_host_rsa_key:ro,z
+      - ./sftp/sftp.d/10-harden.sh:/etc/sftp.d/10-harden.sh:ro,z
+    pids_limit: 128
+    logging: *log
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 22"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  mftqm-data:
+  agent-src-data:
+  agent-dest-data:
+  agent-bridge-data:

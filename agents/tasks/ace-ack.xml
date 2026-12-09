@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<request version="4.00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="FileTransfer.xsd">
+  <managedTransfer>
+    <originator><hostName>mft-lab</hostName><userID>mftlab</userID></originator>
+    <sourceAgent agent="SRC" QMgr="MFTQM"/>
+    <destinationAgent agent="BRIDGE" QMgr="MFTQM"/>
+    <transferSet>
+      <item mode="binary" checksumMethod="none">
+        <source><queue>MFT.ACK</queue></source>
+        <destination type="file" exist="overwrite"><file>/inbox/acks/${fileName}</file></destination>
+      </item>
+    </transferSet>
+  </managedTransfer>
+</request>

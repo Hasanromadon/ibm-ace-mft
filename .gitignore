@@ -1,0 +1,20 @@
+# rahasia & hasil render (buat ulang: ./setup-keys.sh && ./render-config.sh)
+.env
+agents/src.json
+agents/dest.json
+agents/bridge.json
+agents/credentials/
+sftp/hostkeys/
+sftp/keys/
+# data runtime & artefak uji
+data/**/*
+sftp/inbox/**/*
+sftp/outbox/*
+!.gitkeep
+logs/
+# BAR dibangun dari sumber (lihat README); biner IBM tidak boleh ikut
+ace/bars/*.bar
+ace/image/*.tar.gz
+# plist hasil render (berisi path lokal)
+launchd/*.rendered.plist
+.DS_Store

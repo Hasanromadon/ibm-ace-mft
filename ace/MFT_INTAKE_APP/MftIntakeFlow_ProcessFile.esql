@@ -1,0 +1,136 @@
+CREATE COMPUTE MODULE MftIntakeFlow_ProcessFile
+	-- Daftar file yang sudah diproses (dedup), info grup, dan panjang tiap pecahan.
+	-- Di memori Integration Server (hilang saat restart), maks 2000 entri.
+	DECLARE seen SHARED ROW;
+
+	CREATE FUNCTION Main() RETURNS BOOLEAN
+	BEGIN
+		-- File dari MFT tiba sebagai satu pesan, atau banyak pesan satu grup (transfer -qs) untuk file > 1 MB.
+		-- Terminal out = hasil ke MFT.OUT, out1 = ack ke MFT.ACK.
+		DECLARE seq INTEGER COALESCE(InputRoot.MQMD.MsgSeqNumber, 1);
+		IF seq < 1 THEN SET seq = 1; END IF;
+		DECLARE flags INTEGER COALESCE(InputRoot.MQMD.MsgFlags, 0);
+		DECLARE inGroup BOOLEAN (BITAND(flags, 8) <> 0);
+		DECLARE isLast BOOLEAN ((NOT inGroup) OR (BITAND(flags, 16) <> 0));
+		DECLARE gkey CHARACTER 'G:' || CAST(InputRoot.MQMD.GroupId AS CHARACTER);
+		DECLARE ts CHARACTER CAST(CURRENT_TIMESTAMP AS CHARACTER FORMAT 'yyyyMMdd-HHmmss-SSS');
+		DECLARE name CHARACTER '';
+		DECLARE fkey CHARACTER '';
+		DECLARE dup BOOLEAN FALSE;
+		-- Ukuran asli file hanya dikirim MFT bila sumbernya agent biasa (bukan protocol bridge)
+		DECLARE fsize CHARACTER COALESCE(CAST(InputRoot.MQRFH2.usr.WMQFTEFileSize AS CHARACTER), '');
+		DECLARE st CHARACTER 'OK';
+
+		-- Cek duplikat (hanya baca; pencatatan setelah sukses supaya percobaan ulang tidak dianggap kembar)
+		IF seq = 1 THEN
+			SET name = COALESCE(InputRoot.MQRFH2.usr.WMQFTEFileName, '');
+			WHILE CONTAINS(name, '/') DO
+				SET name = SUBSTRING(name AFTER '/');
+			END WHILE;
+			IF name <> '' THEN
+				SET fkey = name || '|' || fsize;
+				SET dup = EXISTS(SELECT I.Key FROM seen.Item[] AS I WHERE I.Key = fkey);
+			END IF;
+		ELSE
+			SET name = COALESCE(THE(SELECT ITEM I.Name FROM seen.Item[] AS I WHERE I.Key = gkey), '');
+			SET dup = (COALESCE(THE(SELECT ITEM I.Dup FROM seen.Item[] AS I WHERE I.Key = gkey), 'N') = 'Y');
+		END IF;
+
+		IF dup THEN
+			IF isLast THEN
+				SET st = 'DUPLICATE';
+				DECLARE an CHARACTER name;
+				IF an = '' THEN SET an = ts; END IF;
+				SET OutputRoot.MQMD.Version = 2;
+				SET OutputRoot.MQMD.Format = 'MQHRF2';
+				SET OutputRoot.MQRFH2.Version = 2;
+				SET OutputRoot.MQRFH2.Format = 'MQSTR';
+				SET OutputRoot.MQRFH2.NameValueCCSID = 1208;
+				SET OutputRoot.MQRFH2.CodedCharSetId = 1208;
+				SET OutputRoot.MQRFH2.usr.fileName = 'ack-' || an || '-' || st || '-' || ts || '.txt';
+				SET OutputRoot.BLOB.BLOB = CAST('STATUS=' || st || ' FILE=' || an || ' BYTES=' || CAST(0 AS CHARACTER) || ' EXPECTED=' || COALESCE(NULLIF('', ''), 'n/a') || ' TIME=' || ts || CAST(X'0A' AS CHARACTER CCSID 1208) AS BLOB CCSID 1208);
+				PROPAGATE TO TERMINAL 'out1' DELETE DEFAULT;
+			END IF;
+			RETURN FALSE;
+		END IF;
+
+		-- Transformasi: huruf besar. Pecahan pertama diberi prefix dan nama file untuk monitor MFT.
+		DECLARE txt CHARACTER CAST(InputRoot.BLOB.BLOB AS CHARACTER CCSID 1208);
+		SET OutputRoot.Properties = InputRoot.Properties;
+		SET OutputRoot.MQMD.Version = 2;
+		SET OutputRoot.MQMD.GroupId = InputRoot.MQMD.GroupId;
+		SET OutputRoot.MQMD.MsgSeqNumber = InputRoot.MQMD.MsgSeqNumber;
+		SET OutputRoot.MQMD.Offset = InputRoot.MQMD.Offset;
+		SET OutputRoot.MQMD.MsgFlags = InputRoot.MQMD.MsgFlags;
+		IF seq = 1 THEN
+			DECLARE outName CHARACTER 'processed-' || ts || '.txt';
+			IF name <> '' THEN
+				SET outName = 'processed-' || name;
+			END IF;
+			SET OutputRoot.MQMD.Format = 'MQHRF2';
+			SET OutputRoot.MQRFH2.Version = 2;
+			SET OutputRoot.MQRFH2.Format = 'MQSTR';
+			SET OutputRoot.MQRFH2.NameValueCCSID = 1208;
+			SET OutputRoot.MQRFH2.CodedCharSetId = 1208;
+			SET OutputRoot.MQRFH2.usr.fileName = outName;
+			SET OutputRoot.BLOB.BLOB = CAST('ACE-PROCESSED ' || ts || ': ' || UPPER(txt) AS BLOB CCSID 1208);
+		ELSE
+			SET OutputRoot.MQMD.Format = 'MQSTR';
+			SET OutputRoot.BLOB.BLOB = CAST(UPPER(txt) AS BLOB CCSID 1208);
+		END IF;
+		PROPAGATE TO TERMINAL 'out' DELETE DEFAULT;
+
+		-- Sukses: catat (dedup, info grup, panjang tiap pecahan untuk verifikasi ukuran)
+		BEGIN ATOMIC
+			IF CARDINALITY(seen.Item[]) >= 2000 THEN
+				DECLARE i INTEGER 1;
+				WHILE i <= 400 DO
+					DELETE FIELD seen.Item[1];
+					SET i = i + 1;
+				END WHILE;
+			END IF;
+			DECLARE ref REFERENCE TO seen;
+			IF seq = 1 AND fkey <> '' THEN
+				CREATE LASTCHILD OF seen AS ref NAME 'Item';
+				SET ref.Key = fkey;
+			END IF;
+			IF inGroup THEN
+				IF seq = 1 THEN
+					CREATE LASTCHILD OF seen AS ref NAME 'Item';
+					SET ref.Key = gkey;
+					SET ref.Name = name;
+					SET ref.Dup = 'N';
+					SET ref.Size = fsize;
+				END IF;
+				CREATE LASTCHILD OF seen AS ref NAME 'Item';
+				SET ref.Gk = gkey;
+				SET ref.Len = CAST(LENGTH(InputRoot.BLOB.BLOB) AS CHARACTER);
+			END IF;
+		END;
+
+		-- Pesan terakhir: verifikasi ukuran (jumlah byte semua pecahan vs ukuran asli) lalu ack
+		IF isLast THEN
+			DECLARE total INTEGER LENGTH(InputRoot.BLOB.BLOB);
+			DECLARE expected CHARACTER fsize;
+			IF inGroup THEN
+				SET total = CAST(COALESCE(THE(SELECT SUM(CAST(I.Len AS INTEGER)) FROM seen.Item[] AS I WHERE I.Gk = gkey), 0) AS INTEGER);
+				SET expected = COALESCE(THE(SELECT ITEM I.Size FROM seen.Item[] AS I WHERE I.Key = gkey), '');
+			END IF;
+			IF expected <> '' AND CAST(total AS CHARACTER) <> expected THEN
+				SET st = 'SIZE_MISMATCH';
+			END IF;
+			DECLARE an CHARACTER name;
+			IF an = '' THEN SET an = ts; END IF;
+			SET OutputRoot.MQMD.Version = 2;
+			SET OutputRoot.MQMD.Format = 'MQHRF2';
+			SET OutputRoot.MQRFH2.Version = 2;
+			SET OutputRoot.MQRFH2.Format = 'MQSTR';
+			SET OutputRoot.MQRFH2.NameValueCCSID = 1208;
+			SET OutputRoot.MQRFH2.CodedCharSetId = 1208;
+			SET OutputRoot.MQRFH2.usr.fileName = 'ack-' || an || '-' || st || '-' || ts || '.txt';
+			SET OutputRoot.BLOB.BLOB = CAST('STATUS=' || st || ' FILE=' || an || ' BYTES=' || CAST(total AS CHARACTER) || ' EXPECTED=' || COALESCE(NULLIF(expected, ''), 'n/a') || ' TIME=' || ts || CAST(X'0A' AS CHARACTER CCSID 1208) AS BLOB CCSID 1208);
+			PROPAGATE TO TERMINAL 'out1' DELETE DEFAULT;
+		END IF;
+		RETURN FALSE;
+	END;
+END MODULE;
