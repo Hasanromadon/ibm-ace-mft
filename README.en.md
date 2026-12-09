@@ -43,6 +43,8 @@ docker-compose up -d
 ./e2e-test.sh "hello"       # test
 ```
 Scheduled alerts (macOS): `./install-alert.sh`.
+Configuration security audit: `./security-check.sh`.
+
 
 Stack: queue manager `MFTQM` + agents `SRC` and `DEST` + SFTP, via Podman.
 Images: `icr.io/ibm-messaging/mq`, `icr.io/ibm-messaging/mqmft` (developer edition, for development machines only), `atmoz/sftp`.

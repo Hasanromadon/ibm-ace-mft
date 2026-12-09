@@ -15,6 +15,10 @@ Status: ✅ diterapkan dan diuji di lab ini · ⚠️ sebagian · ⬜ belum (waj
 | 6 | Host key SFTP dipin (cegah MITM) | ✅ | Fingerprint SHA-256 hex di kredensial bridge. Teruji: nilai salah → `BFGBR0127E` koneksi ditolak. |
 | 7 | Tiap agent hanya melihat config miliknya | ✅ | Mount per-file; kunci privat bridge tidak ter-mount ke agent lain. |
 | 8 | Port hanya di localhost; container tanpa kapabilitas | ✅ | `127.0.0.1:` pada semua port; agent `cap_drop: ALL` + `no-new-privileges`. |
+| 9a | sshd diperketat (MAC SHA-1/UMAC-64 dibuang, `MaxAuthTries 3`, `LoginGraceTime 30`, sesi diam diputus, `AllowUsers partner`) | ✅ | `sftp/sftp.d/10-harden.sh`. Teruji: transfer partner tetap jalan, login password ditolak. |
+| 9b | Audit konfigurasi otomatis | ✅ | `./security-check.sh`: izin berkas rahasia, password default/pendek, rahasia di git, port, `sshd -T`. Exit 1 bila ada temuan. |
+| 9c | `authorityChecking=true` + `logAuthorityChecks=Failures`, grup FTEUSER/FTEAGENT | ⬜ | Rekomendasi IBM; kedua agent harus sama, perlu hak pada `SYSTEM.FTE.AUTH*` lalu `REFRESH SECURITY`. |
+| 9d | Kredensial agent di-obfuscate dengan kunci unik (`fteObfuscate`) | ⬜ | Kunci bawaan sama di semua instalasi; ganti lewat `com.ibm.wmqfte.cred.keyfile`. |
 | 9 | TLS antar komponen (MQ channel, ACE) | ⬜ | Lihat "Belum dikerjakan". |
 | 10 | Rotasi kunci/password terjadwal, vault | ⬜ | Gunakan vault/secret manager (Vault, Kubernetes Secret), bukan `.env`. |
 
@@ -37,6 +41,9 @@ Status: ✅ diterapkan dan diuji di lab ini · ⚠️ sebagian · ⬜ belum (waj
 | 20 | Transfer log tersentral | ⚠️ | Log agent dan topic `SYSTEM.FTE` ada; belum ada MFT Logger ke DB/file terpusat. |
 | 21 | Checksum transfer | ⚠️ | MFT tidak menghitung checksum untuk tujuan antrean. Diganti verifikasi ukuran di ACE (jumlah byte pecahan vs ukuran asli; ack SIZE_MISMATCH bila beda) untuk jalur lokal; jalur SFTP: ukuran tidak dikirim bridge (EXPECTED=n/a). Uji MD5 isi dilakukan manual. |
 | 22 | Enkripsi payload (PGP) untuk partner eksternal | ⬜ | Via ACE (PGP) atau exit pra/pasca-transfer. |
+
+## Sumber
+Dokumentasi IBM [Securing MFT](https://www.ibm.com/docs/SSFKSJ_9.4.0/secure/mft_security.html), [authority checking](https://www.ibm.com/docs/en/SSFKSJ_9.4.0/reference/finegrain_resource_access.html), [sandbox](https://www.ibm.com/docs/en/SSFKSJ_9.4.0/secure/sandboxes.html) (`sandboxRoot` tidak didukung agent bridge dan agent yang bertransfer ke/dari antrean, jadi tidak dipakai), serta panduan hardening SFTP/OpenSSH dan MFT umum.
 
 ## Belum dikerjakan (rencana)
 - **TLS**: `SSLCIPH` pada `QS_SVRCONN`, keystore di QM, truststore agent (`MFT_*_QMGR_CIPHER`), HTTPS admin ACE.

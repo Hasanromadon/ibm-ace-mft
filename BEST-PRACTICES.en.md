@@ -15,6 +15,10 @@ Status: ✅ applied and tested in this lab · ⚠️ partial · ⬜ not yet (req
 | 6 | SFTP host key pinned (prevents MITM) | ✅ | SHA-256 hex fingerprint in the bridge credentials. Tested: wrong value → `BFGBR0127E` connection refused. |
 | 7 | Each agent sees only its own config | ✅ | Per-file mounts; the bridge private key is not mounted into other agents. |
 | 8 | Ports on localhost only; containers without capabilities | ✅ | `127.0.0.1:` on all ports; agents `cap_drop: ALL` + `no-new-privileges`. |
+| 9a | sshd tightened (SHA-1/UMAC-64 MACs removed, `MaxAuthTries 3`, `LoginGraceTime 30`, idle sessions dropped, `AllowUsers partner`) | ✅ | `sftp/sftp.d/10-harden.sh`. Tested: the partner transfer still works, password login is rejected. |
+| 9b | Automated configuration audit | ✅ | `./security-check.sh`: secret file permissions, default/short passwords, secrets in git, ports, `sshd -T`. Exit 1 on findings. |
+| 9c | `authorityChecking=true` + `logAuthorityChecks=Failures`, FTEUSER/FTEAGENT groups | ⬜ | IBM recommendation; both agents must match, needs rights on `SYSTEM.FTE.AUTH*` then `REFRESH SECURITY`. |
+| 9d | Agent credentials obfuscated with a unique key (`fteObfuscate`) | ⬜ | The default key is the same on every installation; override with `com.ibm.wmqfte.cred.keyfile`. |
 | 9 | TLS between components (MQ channel, ACE) | ⬜ | See "Not done yet". |
 | 10 | Scheduled key/password rotation, vault | ⬜ | Use a vault/secret manager (Vault, Kubernetes Secret), not `.env`. |
 
@@ -37,6 +41,9 @@ Status: ✅ applied and tested in this lab · ⚠️ partial · ⬜ not yet (req
 | 20 | Centralized transfer log | ⚠️ | Agent logs and the `SYSTEM.FTE` topic exist; no MFT Logger to a central DB/file yet. |
 | 21 | Transfer checksum | ⚠️ | MFT computes no checksum for queue destinations. Replaced by size verification in ACE (chunk byte count vs original size; SIZE_MISMATCH ack when they differ) for the local path; SFTP path: the bridge does not send the size (EXPECTED=n/a). Content MD5 was checked manually. |
 | 22 | Payload encryption (PGP) for external partners | ⬜ | Via ACE (PGP) or pre/post-transfer exits. |
+
+## Sources
+IBM documentation: [Securing MFT](https://www.ibm.com/docs/SSFKSJ_9.4.0/secure/mft_security.html), [authority checking](https://www.ibm.com/docs/en/SSFKSJ_9.4.0/reference/finegrain_resource_access.html), [sandboxes](https://www.ibm.com/docs/en/SSFKSJ_9.4.0/secure/sandboxes.html) (`sandboxRoot` is not supported on bridge agents or agents transferring to/from queues, so it is not used), plus general SFTP/OpenSSH and MFT hardening guides.
 
 ## Not done yet (plan)
 - **TLS**: `SSLCIPH` on `QS_SVRCONN`, a keystore on the QM, an agent truststore (`MFT_*_QMGR_CIPHER`), HTTPS for the ACE admin.

@@ -43,6 +43,8 @@ docker-compose up -d
 ./e2e-test.sh "halo"        # uji
 ```
 Alert terjadwal (macOS): `./install-alert.sh`.
+Audit keamanan konfigurasi: `./security-check.sh`.
+
 
 Stack: queue manager `MFTQM` + agent `SRC` + agent `DEST` + SFTP, via Podman.
 Image: `icr.io/ibm-messaging/mq`, `icr.io/ibm-messaging/mqmft` (developer, hanya untuk mesin pengembang), `atmoz/sftp`.
