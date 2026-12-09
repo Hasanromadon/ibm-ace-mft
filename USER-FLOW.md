@@ -1,5 +1,7 @@
 # Alur pengguna (partner)
 
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English](USER-FLOW.en.md)
+
 Dokumen ini menjelaskan cara partner mengirim file dan mengambil hasilnya. Arsitektur dan hasil uji ada di [POC.md](POC.md).
 
 ## 1. Kirim file

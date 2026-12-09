@@ -1,5 +1,7 @@
 # POC: MFT + IBM ACE
 
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English](POC.en.md)
+
 Tujuan: membuktikan alur transfer file terkelola (IBM MQ MFT) yang diproses IBM ACE
 dan bertukar file dengan partner lewat SFTP, berjalan otomatis tanpa intervensi manual.
 
@@ -85,8 +87,7 @@ ACE mengirim ack ke `MFT.ACK`; monitor `ace-ack` mengantarnya ke partner sebagai
   tertua (>300 dtk dianggap macet), monitor `ace-out` dan `ace-ack`. Exit 1 bila ada masalah.
 - `./alert.sh`: menjalankan `status.sh`; bila bermasalah menulis `logs/alerts.log`, mengirim notifikasi
   macOS, dan POST ke webhook bila `ALERT_WEBHOOK_URL` di `.env` diisi.
-- Penjadwalan tiap 5 menit: salin `launchd/com.mft.poc.alert.plist` ke `~/Library/LaunchAgents/` lalu
-  `launchctl load`. Berkas ini belum dipasang.
+- Jalankan tiap 5 menit dengan `./install-alert.sh` (launchd macOS).
 
 ## Pengamanan POC
 
@@ -107,6 +108,7 @@ HTTPS di admin REST ACE (sudah HTTPS dengan sertifikat bawaan), dan SFTP sudah t
 
 ```bash
 cp .env.example .env     # isi password
+./setup-keys.sh          # buat kunci SSH lab
 ./render-config.sh       # render konfigurasi agent dari template + .env
 docker-compose up -d     # tunggu 6 container healthy (~10 menit pertama)
 ./setup-monitors.sh      # monitor ace-out + jadwal tarik /outbox

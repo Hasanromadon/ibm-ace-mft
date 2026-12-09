@@ -1,6 +1,8 @@
 # Lab IBM MQ MFT + IBM ACE
 
-> Lab/POC untuk belajar, **bukan** siap produksi (tanpa HA, tanpa TLS; lihat [POC.md](POC.md) dan [BEST-PRACTICES.md](BEST-PRACTICES.md)). Dokumentasi berbahasa Indonesia.
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English](README.en.md)
+
+> Lab/POC untuk belajar, **bukan** siap produksi (tanpa HA, tanpa TLS; lihat [POC.md](POC.md) dan [BEST-PRACTICES.md](BEST-PRACTICES.md)).
 
 ## Arsitektur
 

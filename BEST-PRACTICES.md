@@ -1,5 +1,7 @@
 # Checklist best practice MFT (IBM MQ MFT + ACE + SFTP)
 
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English](BEST-PRACTICES.en.md)
+
 Status: ✅ diterapkan dan diuji di lab ini · ⚠️ sebagian · ⬜ belum (wajib sebelum produksi)
 
 ## Keamanan

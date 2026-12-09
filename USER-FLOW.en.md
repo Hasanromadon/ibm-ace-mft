@@ -1,0 +1,68 @@
+# User flow (partner)
+
+🇬🇧 English · 🇮🇩 [Bahasa Indonesia](USER-FLOW.md)
+
+This document explains how a partner sends a file and picks up the result. Architecture and test results are in [POC.en.md](POC.en.md).
+
+## 1. Send a file
+
+- Log in to the SFTP server (in the lab: `localhost:2222`, user `partner`, SSH key authentication, no password).
+- Upload the file to the `/outbox` folder, for example `order-123.txt`.
+- Done; the partner has no further steps.
+
+## 2. What happens automatically
+
+1. Within at most 1 minute, MFT picks the file up from `/outbox`. The folder becomes empty again, which shows the file was collected.
+2. The file is sent to ACE through the `MFT.IN` queue. Large files are split into 900 KiB pieces.
+3. ACE processes the file: dedup, convert to upper case, size check (the size check only works for the local path; for files from SFTP: `EXPECTED=n/a`).
+4. The result is delivered to `/inbox` and the ack to `/inbox/acks`.
+
+Small files finish within seconds of being picked up; large files (a few MB) take a little longer.
+
+## 3. Pick up the result
+
+| Folder | Contents | Example name |
+|---|---|---|
+| `/inbox` | Processed result | `processed-order-123.txt` |
+| `/inbox/acks` | Processing status | `ack-order-123.txt-OK-<time>.txt` |
+
+Ack contents and what the partner should do:
+
+| Ack contents | Meaning | Partner action |
+|---|---|---|
+| `STATUS=OK` | Success; the result is in `/inbox` | Fetch the result |
+| `STATUS=DUPLICATE` | A file with the same name and size was already processed | Use the earlier result |
+| `STATUS=FAILED` | Processing failed; there is no result in `/inbox` | Resend or contact operations |
+| `STATUS=SIZE_MISMATCH` | A result exists, but the size does not match | Contact operations |
+
+Example ack: `STATUS=OK FILE=order-123.txt BYTES=1024 EXPECTED=n/a TIME=20261208-075448-158`
+
+## 4. The operations side
+
+- Failed files are kept intact in the `MFT.DEAD` queue. An alert notification appears within about 5 minutes (`alert.sh`, scheduled through launchd).
+- `./status.sh` shows the state of the system at any time: containers, queues, monitors and stuck messages.
+- Messages in `MFT.DEAD` are inspected, fixed, then reprocessed or discarded.
+
+## 5. Rules and notes for partners
+
+- Use a unique file name for each submission. The same name and size counts as a duplicate; for files from SFTP, the same name alone counts as a duplicate, even if the content differs.
+- Results are in `/inbox`, not in `/outbox`.
+- There is no push notification to the partner; the partner checks `/inbox/acks` themselves.
+- Only `*.txt` files in `/outbox` are collected.
+- Splitting cuts at byte boundaries, so text transformation is safe for ASCII. Non-ASCII UTF-8 text may be cut mid-character in large files.
+
+## 6. Flow summary
+
+```mermaid
+sequenceDiagram
+  participant P as Partner
+  participant S as SFTP
+  participant M as MFT (bridge, src)
+  participant A as ACE
+  P->>S: upload file to /outbox
+  M->>S: fetch file (every 1 min), remove from /outbox
+  M->>A: send through MFT.IN
+  A->>M: result via MFT.OUT, ack via MFT.ACK
+  M->>S: write /inbox/processed-... and /inbox/acks/ack-...
+  P->>S: fetch result and read ack
+```
