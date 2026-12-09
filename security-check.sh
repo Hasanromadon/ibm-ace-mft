@@ -22,6 +22,11 @@ if podman ps >/dev/null 2>&1; then
   e=$(podman inspect mft-sftp --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null)
   for kv in "SFTPGO_SFTPD__PASSWORD_AUTHENTICATION=false" "SFTPGO_SFTPD__KEYBOARD_INTERACTIVE_AUTHENTICATION=false" "SFTPGO_SFTPD__MAX_AUTH_TRIES=3" "SFTPGO_COMMON__UPLOAD_MODE=1"; do
     echo "$e" | grep -qx "$kv" && ok "sftp: $kv" || no "sftp: expected $kv"; done
+  echo "== PGP =="
+  EXP=$(podman exec -e GNUPGHOME=/srv/sftpgo/pgp/home mft-sftp gpg --batch --no-tty --list-secret-keys --with-colons 2>/dev/null | awk -F: '/^sec/{print $7; exit}')
+  if [ -z "$EXP" ]; then no "PGP: no gateway key (run ./setup-pgp.sh)"
+  elif [ "$EXP" -gt $(( $(date +%s) + 2592000 )) ]; then ok "PGP gateway key valid for more than 30 days"
+  else no "PGP gateway key expires within 30 days (rotate it)"; fi
   curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/v2/users 2>/dev/null | grep -q 401 && ok "admin API requires authentication" || no "admin API reachable without auth?"
 else echo "LEWAT podman tidak aktif; cek port dan sshd dilewati"; fi
 exit $bad

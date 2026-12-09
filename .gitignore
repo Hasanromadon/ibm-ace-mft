@@ -24,3 +24,5 @@ ace/image/*.tar.gz
 # plist hasil render (berisi path lokal)
 launchd/*.rendered.plist
 .DS_Store
+# gateway public key export (lab)
+pgp-gateway-public.asc

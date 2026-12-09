@@ -39,6 +39,7 @@ cp .env.example .env        # fill in random passwords
 # build the ACE BAR (see "ACE integration"), then:
 docker-compose up -d
 ./setup-sftp.sh             # MFT service user in SFTPGo + internal folders
+./setup-pgp.sh              # (optional) gateway PGP key, for partners that encrypt their files
 ./setup-monitors.sh         # landing/ace-out/ace-ack monitors
 ./onboard-partner.sh acme acme.pub "Acme Corp"   # register a partner (see PARTNERS.en.md)
 ./e2e-test.sh "hello"       # test the local path

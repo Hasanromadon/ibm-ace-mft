@@ -39,6 +39,7 @@ cp .env.example .env        # isi password acak
 # bangun BAR ACE (lihat bagian Integrasi ACE), lalu:
 docker-compose up -d
 ./setup-sftp.sh             # user layanan MFT di SFTPGo + folder internal
+./setup-pgp.sh              # (opsional) kunci PGP gateway, untuk partner yang mengenkripsi file
 ./setup-monitors.sh         # monitor landing/ace-out/ace-ack
 ./onboard-partner.sh acme acme.pub "Acme Corp"   # daftarkan partner (lihat PARTNERS.md)
 ./e2e-test.sh "halo"        # uji jalur lokal
@@ -113,7 +114,7 @@ flowchart LR
   ACE --> ACK[(MFT.ACK)]
   ACK -- "monitor ace-ack, SRC" --> A["/&lt;id&gt;/inbox/acks/"]
 ```
-- **Arah masuk (berbasis event):** hook SFTPGo (`sftp/hooks/on-upload.sh`) berjalan sinkron setelah unggahan selesai: memeriksa nama file (hanya `A-Za-z0-9._-`, `*.txt`), menghitung SHA-256, menolak kiriman ulang yang identik per partner (registri di `sftp/state/seen`, bertahan saat restart) dengan ack `DUPLICATE`, lalu memindahkan file secara atomik ke landing zone `sftp/data/_landing`. Satu monitor folder (`landing`, agent SRC, poll 5 detik) melayani semua partner dan mengirim file ke `MFT.IN` (dipecah 900 KiB). Tidak ada lagi jadwal tarik per partner.
+- **Arah masuk (berbasis event):** hook SFTPGo (`sftp/hooks/on-upload.sh`) berjalan sinkron setelah unggahan selesai: memeriksa nama file (hanya `A-Za-z0-9._-`, `*.txt`), menghitung SHA-256, menolak kiriman ulang yang identik per partner (registri di `sftp/state/seen`, bertahan saat restart) dengan ack `DUPLICATE`, lalu memindahkan file secara atomik ke landing zone `sftp/data/_landing`. Untuk partner PGP, hook lebih dulu mendekripsi `*.txt.pgp` dan memverifikasi tanda tangan partner (GnuPG), lalu hasil dan ack keluar dienkripsi ke kunci partner ([PARTNERS.md](PARTNERS.md)). Satu monitor folder (`landing`, agent SRC, poll 5 detik) melayani semua partner dan mengirim file ke `MFT.IN` (dipecah 900 KiB). Tidak ada lagi jadwal tarik per partner.
 - **Arah keluar:** monitor `ace-out` di SRC memantau `MFT.OUT` (`-tr completeGroups`); nama file tujuan `<id>/inbox/processed-<file>` diisi ACE lewat properti `usr.fileName` (MQRFH2). Ack lewat monitor `ace-ack` ke `<id>/inbox/acks/`. Task XML: `agents/tasks/`.
 - Ukuran asli file sekarang tersedia (sumbernya agent biasa), jadi verifikasi ukuran berlaku juga untuk file partner (`EXPECTED` terisi).
 - Agar monitor diterima, user `app` butuh `setid` pada queue `SYSTEM.FTE.COMMAND.*` dan pada QMGR (sudah di `mq/mftqm.mqsc`).

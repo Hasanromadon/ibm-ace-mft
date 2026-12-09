@@ -104,7 +104,7 @@ port hanya di 127.0.0.1, `cap_drop ALL` pada agent, rahasia di `.env` (600).
 
 ## Di luar lingkup POC (belum dikerjakan)
 
-HA, vault rahasia (rahasia masih di `.env`), PGP/enkripsi payload, dedup di database, claim-check untuk file sangat besar (file masih lewat antrean MQ dalam pecahan 900 KiB). Rinciannya di `BEST-PRACTICES.md`.
+HA, vault rahasia (rahasia masih di `.env`), vault/HSM untuk kunci PGP, dedup di database, claim-check untuk file sangat besar (file masih lewat antrean MQ dalam pecahan 900 KiB). Rinciannya di `BEST-PRACTICES.md`.
 
 ## Informasi tambahan: TLS
 

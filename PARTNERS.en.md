@@ -27,6 +27,20 @@ The SFTPGo hook names the file in the landing zone `<id>__<unique>__<name>.txt`;
 ## Tested (2026-12-09)
 Two partners with the same file name each got their own result and ack; a re-upload gave `DUPLICATE` only for the same partner; a failed file gave a `FAILED` ack in the right partner folder; a 2.5 MB file round-tripped intact; one partner cannot list, read, delete or write outside its allowed folders; password login and another partner's key are refused; an offboarded partner cannot log in.
 
+## PGP per partner (optional)
+For partners that must encrypt their own payloads. Free (GnuPG), light (one `gpg` process per file inside the SFTP hook, no new service) and it does not change the flow of partners that do not use PGP.
+```bash
+./setup-pgp.sh                              # once: creates the gateway key, exports pgp-gateway-public.asc
+./pgp-partner.sh <id> partner-public-key.asc      # enables PGP for a partner (./pgp-partner.sh <id> --off disables it)
+```
+**Partner side** (no special script; GnuPG, Gpg4win/Kleopatra or GPG Suite is enough): import `pgp-gateway-public.asc` and check its fingerprint over a separate channel, then:
+```bash
+gpg --encrypt --sign -r <gateway-fingerprint> -o rekon.txt.pgp rekon.txt    # upload rekon.txt.pgp to /outbox
+gpg --decrypt processed-rekon.txt.pgp                                        # results and acks in /inbox end with .pgp
+```
+Rules: incoming files must be `<name>.txt.pgp`, encrypted to the gateway key **and** signed by the partner's registered key (the primary fingerprint is matched). A failed decryption, a bad/missing signature or another key produces a `FAILED` ack (encrypted); a plain `.txt` upload is refused. Dedup uses the SHA-256 of the *plaintext*, so the same file encrypted again is still detected as `DUPLICATE`. Results and acks to the partner are encrypted to the partner's key and signed by the gateway. Partner keys must be Ed25519/Curve25519/ECC or RSA >= 3072 and not expired. The gateway key is valid for 2 years (`security-check.sh` warns 30 days before it expires; rotation = delete the old key, run the setup again and distribute the new public key).
+Lab note: the gateway private key has no passphrase and lives in a volume; in production keep it in a vault/HSM.
+
 ## Daily operations
 - `./partner-stats.sh` (or `--prom` for Prometheus): 24-hour acks (OK/DUPLICATE/FAILED/SIZE_MISMATCH), waiting files, last delivery per partner.
 - `./onboard-partner.sh <id> <key> "Name" 18:00`: optional expected delivery time; `status.sh` and `alert.sh` alert when the partner has not delivered by then.

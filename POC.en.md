@@ -103,7 +103,7 @@ ports only on 127.0.0.1, `cap_drop ALL` on agents, secrets in `.env` (600).
 
 ## Out of scope for the POC (not done)
 
-HA, a secrets vault (secrets are still in `.env`), PGP/payload encryption, database-backed dedup, claim-check for very large files (files still travel through MQ in 900 KiB chunks). Details in `BEST-PRACTICES.en.md`.
+HA, a secrets vault (secrets are still in `.env`), a vault/HSM for the PGP key, database-backed dedup, claim-check for very large files (files still travel through MQ in 900 KiB chunks). Details in `BEST-PRACTICES.en.md`.
 
 ## Extra information: TLS
 

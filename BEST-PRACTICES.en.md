@@ -43,7 +43,7 @@ Status: ✅ applied and tested in this lab · ⚠️ partial · ⬜ not yet (req
 |---|---|---|---|
 | 20 | Centralized transfer log | ⚠️ | Agent logs and the `SYSTEM.FTE` topic exist; no MFT Logger to a central DB/file yet. |
 | 21 | Transfer checksum / integrity | ✅ (POC scale) | SHA-256 is computed at the edge (basis of the dedup) and the size is verified in ACE on every path (SIZE_MISMATCH when different). MFT computes no checksum for queue destinations. Production: partner-supplied checksum (trailer/.sha256 file) validated on receipt. |
-| 22 | Payload encryption (PGP) for external partners | ⬜ | Via ACE (PGP) or pre/post-transfer exits. |
+| 22 | Payload encryption (PGP) for external partners | ✅ | GnuPG in the SFTP hook: inbound decrypt + signature check, outbound encrypt (see PARTNERS.en.md). Private key in a vault/HSM = production. |
 
 ## Sources
 IBM documentation: [Securing MFT](https://www.ibm.com/docs/SSFKSJ_9.4.0/secure/mft_security.html), [authority checking](https://www.ibm.com/docs/en/SSFKSJ_9.4.0/reference/finegrain_resource_access.html), [sandboxes](https://www.ibm.com/docs/en/SSFKSJ_9.4.0/secure/sandboxes.html) (`sandboxRoot` is not supported on bridge agents or agents transferring to/from queues, so it is not used), plus general SFTP/OpenSSH and MFT hardening guides.

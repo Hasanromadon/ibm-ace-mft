@@ -27,6 +27,20 @@ Hook SFTPGo menamai file di landing zone `<id>__<unik>__<nama>.txt`; ACE mengamb
 ## Teruji (2026-12-09)
 Dua partner dengan nama file sama masing-masing menerima hasil dan ack sendiri; unggah ulang menghasilkan `DUPLICATE` hanya untuk partner yang sama; file gagal menghasilkan ack `FAILED` di folder partner yang benar; file 2,5 MB utuh; satu partner tidak bisa melihat, membaca, menghapus, atau menulis di luar folder yang diizinkan; login password dan kunci partner lain ditolak; partner yang di-offboard tidak bisa login.
 
+## PGP per partner (opsional)
+Untuk partner yang wajib mengenkripsi payload sendiri. Bebas biaya (GnuPG), ringan (satu proses `gpg` per file di hook SFTP, tanpa layanan baru), dan tidak mengubah alur partner yang tidak memakai PGP.
+```bash
+./setup-pgp.sh                              # sekali: membuat kunci gateway, mengekspor pgp-gateway-public.asc
+./pgp-partner.sh <id> kunci-publik-partner.asc    # mengaktifkan PGP untuk partner (./pgp-partner.sh <id> --off untuk mematikan)
+```
+**Sisi partner** (tanpa skrip khusus; cukup GnuPG, Gpg4win/Kleopatra, atau GPG Suite): impor `pgp-gateway-public.asc` dan cocokkan fingerprint-nya lewat kanal lain, lalu:
+```bash
+gpg --encrypt --sign -r <fingerprint-gateway> -o rekon.txt.pgp rekon.txt    # unggah rekon.txt.pgp ke /outbox
+gpg --decrypt processed-rekon.txt.pgp                                        # hasil dan ack di /inbox berakhiran .pgp
+```
+Aturan: file masuk harus `<nama>.txt.pgp`, terenkripsi ke kunci gateway **dan** ditandatangani kunci partner yang terdaftar (fingerprint utama dicocokkan). Gagal dekripsi, tanda tangan salah/tidak ada, atau kunci lain menghasilkan ack `FAILED` (terenkripsi); upload `.txt` polos ditolak. Dedup memakai SHA-256 isi *plaintext*, jadi file yang sama yang dienkripsi ulang tetap terdeteksi `DUPLICATE`. Hasil dan ack ke partner dienkripsi ke kunci partner dan ditandatangani gateway. Kunci partner harus Ed25519/Curve25519/ECC atau RSA >= 3072, tidak kedaluwarsa. Kunci gateway berlaku 2 tahun (`security-check.sh` memperingatkan 30 hari sebelum habis; rotasi = jalankan ulang setelah menghapus kunci lama dan bagikan kunci publik baru).
+Catatan lab: kunci privat gateway tidak diberi passphrase dan disimpan di volume; di produksi simpan di vault/HSM.
+
 ## Operasi harian
 - `./partner-stats.sh` (atau `--prom` untuk Prometheus): ack 24 jam (OK/DUPLICATE/FAILED/SIZE_MISMATCH), file menunggu, pengiriman terakhir per partner.
 - `./onboard-partner.sh <id> <kunci> "Nama" 18:00`: opsional jam pengiriman yang diharapkan; `status.sh` dan `alert.sh` memberi alert bila partner belum mengirim sampai jam itu.

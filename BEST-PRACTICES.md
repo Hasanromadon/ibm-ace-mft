@@ -43,7 +43,7 @@ Status: ✅ diterapkan dan diuji di lab ini · ⚠️ sebagian · ⬜ belum (waj
 |---|---|---|---|
 | 20 | Transfer log tersentral | ⚠️ | Log agent dan topic `SYSTEM.FTE` ada; belum ada MFT Logger ke DB/file terpusat. |
 | 21 | Checksum / integritas transfer | ✅ (skala POC) | SHA-256 dihitung di tepi (dasar dedup) dan ukuran diverifikasi di ACE untuk semua jalur (SIZE_MISMATCH bila beda). MFT tidak menghitung checksum untuk tujuan antrean. Produksi: checksum dikirim partner (trailer/berkas .sha256) dan divalidasi. |
-| 22 | Enkripsi payload (PGP) untuk partner eksternal | ⬜ | Via ACE (PGP) atau exit pra/pasca-transfer. |
+| 22 | Enkripsi payload (PGP) untuk partner eksternal | ✅ | GnuPG di hook SFTP: dekripsi + verifikasi tanda tangan masuk, enkripsi keluar (lihat PARTNERS.md). Kunci privat di vault/HSM = produksi. |
 
 ## Sumber
 Dokumentasi IBM [Securing MFT](https://www.ibm.com/docs/SSFKSJ_9.4.0/secure/mft_security.html), [authority checking](https://www.ibm.com/docs/en/SSFKSJ_9.4.0/reference/finegrain_resource_access.html), [sandbox](https://www.ibm.com/docs/en/SSFKSJ_9.4.0/secure/sandboxes.html) (`sandboxRoot` tidak didukung agent bridge dan agent yang bertransfer ke/dari antrean, jadi tidak dipakai), serta panduan hardening SFTP/OpenSSH dan MFT umum.

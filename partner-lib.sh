@@ -30,3 +30,6 @@ print(json.dumps({"username":u,"status":1,"home_dir":home,"public_keys":[open(ke
   "permissions":json.loads(perms),"max_sessions":ms}))
 PY
 }
+
+# gw ARGS...  -> runs gpg inside the sftp container against the gateway keyring (stdin is passed through)
+gw() { podman exec -i -e GNUPGHOME=/srv/sftpgo/pgp/home mft-sftp gpg --batch --no-tty --no-permission-warning "$@"; }
