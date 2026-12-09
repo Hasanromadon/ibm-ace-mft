@@ -1,5 +1,5 @@
 #!/bin/bash
-# Audit konfigurasi keamanan lab. Exit 1 bila ada temuan. Tidak mengubah apa pun.
+# Audits the lab's security configuration. Exit 1 on findings. Changes nothing.
 cd "$(dirname "$0")"
 PATH=/opt/podman/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
 bad=0; ok(){ echo "OK    $1"; }; no(){ echo "TEMUAN $1"; bad=1; }

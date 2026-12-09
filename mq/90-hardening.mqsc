@@ -1,14 +1,14 @@
-* ===== Hardening MFTQM (best practice) =====
-* 1) Channel authentication aktif; hanya jaringan lab (10.89.6.0/24) boleh ke QS_SVRCONN; identitas channel dipaksa 'app'
-SET CHLAUTH('QS_SVRCONN') TYPE(ADDRESSMAP) ADDRESS('10.89.6.*') USERSRC(CHANNEL) DESCR('Hanya jaringan lab MFT') ACTION(REPLACE)
-SET CHLAUTH('QS_SVRCONN') TYPE(BLOCKUSER) USERLIST('mqm','root','admin') DESCR('Admin tidak boleh lewat channel aplikasi') ACTION(REPLACE)
-ALTER CHANNEL(QS_SVRCONN) CHLTYPE(SVRCONN) MCAUSER('app') DESCR('Channel agent MFT dan ACE')
-* Aktifkan CHLAUTH SETELAH aturan di atas ada, agar tidak ada celah yang memblokir koneksi sah
+* ===== MFTQM hardening (best practice) =====
+* 1) Channel authentication on; only the lab network (10.89.6.0/24) may reach QS_SVRCONN; the channel identity is forced to 'app'
+SET CHLAUTH('QS_SVRCONN') TYPE(ADDRESSMAP) ADDRESS('10.89.6.*') USERSRC(CHANNEL) DESCR('MFT lab network only') ACTION(REPLACE)
+SET CHLAUTH('QS_SVRCONN') TYPE(BLOCKUSER) USERLIST('mqm','root','admin') DESCR('Admin users may not use the application channel') ACTION(REPLACE)
+ALTER CHANNEL(QS_SVRCONN) CHLTYPE(SVRCONN) MCAUSER('app') DESCR('MFT agent and ACE channel')
+* Enable CHLAUTH AFTER the rules above exist, so no gap blocks legitimate connections
 ALTER QMGR CHLAUTH(ENABLED)
-* 2) Password klien wajib untuk semua koneksi
+* 2) Client password required for all connections
 ALTER AUTHINFO(DEV.AUTHINFO) AUTHTYPE(IDPWOS) CHCKCLNT(REQUIRED)
 REFRESH SECURITY TYPE(CONNAUTH)
-* 3) Hak minimal untuk 'app': cabut ALL lalu beri yang diperlukan saja
+* 3) Least privilege for 'app': remove ALL, then grant only what is needed
 SET AUTHREC OBJTYPE(QUEUE) PROFILE('SYSTEM.FTE.**') PRINCIPAL('app') AUTHRMV(ALL)
 SET AUTHREC OBJTYPE(QUEUE) PROFILE('SYSTEM.FTE.**') PRINCIPAL('app') AUTHADD(BROWSE,GET,INQ,PUT,DSP,PASSALL,PASSID,SETALL,SETID,CLR)
 SET AUTHREC OBJTYPE(QUEUE) PROFILE('SYSTEM.FTE') PRINCIPAL('app') AUTHRMV(ALL)
@@ -22,7 +22,7 @@ SET AUTHREC OBJTYPE(QUEUE) PROFILE('MFT.**') PRINCIPAL('app') AUTHRMV(ALL)
 SET AUTHREC OBJTYPE(QUEUE) PROFILE('MFT.**') PRINCIPAL('app') AUTHADD(BROWSE,GET,INQ,PUT,DSP,PASSALL,PASSID,SETALL,SETID)
 SET AUTHREC OBJTYPE(QMGR) PRINCIPAL('app') AUTHRMV(ALL)
 SET AUTHREC OBJTYPE(QMGR) PRINCIPAL('app') AUTHADD(CONNECT,INQ,SETID,SETALL)
-* 4) Antrian bisnis tahan restart
+* 4) Business queues survive restarts (persistent)
 ALTER QLOCAL(MFT.IN) DEFPSIST(YES)
 ALTER QLOCAL(MFT.OUT) DEFPSIST(YES)
 ALTER QLOCAL(MFT.IN.BACKOUT) DEFPSIST(YES)

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Hardening sshd: host key RSA yang dipin, tanpa password, tanpa forwarding,
-# MAC SHA-1/UMAC-64 dibuang, percobaan login dan sesi diam dibatasi.
+# sshd hardening: pinned RSA host key, no passwords, no forwarding,
+# SHA-1/UMAC-64 MACs removed, login attempts and idle sessions limited.
 sed -i '/^HostKey/d;/^PasswordAuthentication/d;/^PermitRootLogin/d' /etc/ssh/sshd_config
 cat >> /etc/ssh/sshd_config <<'CONF'
 HostKey /etc/ssh/ssh_host_rsa_key

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Deploy BAR dari /bars lalu start Integration Server (koneksi MQ pakai security identity mftMQ)
+# Deploy the BARs from /bars, then start the Integration Server (the MQ connection uses security identity mftMQ)
 sudo chmod -R a+rwX /var/mqsi 2>/dev/null
 source /opt/ibm/ace-13.0.5.2/server/bin/mqsiprofile
 export LD_LIBRARY_PATH=/opt/mqm/lib64:$LD_LIBRARY_PATH

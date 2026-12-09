@@ -1,7 +1,7 @@
 #!/bin/bash
-# Jalankan status.sh; bila ada masalah: catat di logs/alerts.log, kirim notifikasi macOS,
-# dan (opsional) POST ke webhook (ALERT_WEBHOOK_URL di .env, mis. Slack/Teams incoming webhook).
-# Bisa dijadwalkan: lihat launchd/com.mft.poc.alert.plist dan README.
+# Runs status.sh; on a problem: log to logs/alerts.log, send a macOS notification,
+# and (optionally) POST to a webhook (ALERT_WEBHOOK_URL in .env, e.g. a Slack/Teams incoming webhook).
+# Can be scheduled: see launchd/com.mft.poc.alert.plist and the README.
 cd "$(dirname "$0")"
 mkdir -p logs
 out=$(./status.sh 2>&1); rc=$?

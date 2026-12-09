@@ -1,12 +1,12 @@
 CREATE COMPUTE MODULE MftIntakeFlow_ProcessFile
-	-- Daftar file yang sudah diproses (dedup), info grup, dan panjang tiap pecahan.
-	-- Di memori Integration Server (hilang saat restart), maks 2000 entri.
+	-- Files already processed (dedup), group info, and the length of each chunk.
+	-- Held in Integration Server memory (lost on restart), max 2000 entries.
 	DECLARE seen SHARED ROW;
 
 	CREATE FUNCTION Main() RETURNS BOOLEAN
 	BEGIN
-		-- File dari MFT tiba sebagai satu pesan, atau banyak pesan satu grup (transfer -qs) untuk file > 1 MB.
-		-- Terminal out = hasil ke MFT.OUT, out1 = ack ke MFT.ACK.
+		-- A file from MFT arrives as one message, or as many messages in one group (transfer -qs) for files > 1 MB.
+		-- Terminal out = result to MFT.OUT, out1 = ack to MFT.ACK.
 		DECLARE seq INTEGER COALESCE(InputRoot.MQMD.MsgSeqNumber, 1);
 		IF seq < 1 THEN SET seq = 1; END IF;
 		DECLARE flags INTEGER COALESCE(InputRoot.MQMD.MsgFlags, 0);
@@ -17,11 +17,11 @@ CREATE COMPUTE MODULE MftIntakeFlow_ProcessFile
 		DECLARE name CHARACTER '';
 		DECLARE fkey CHARACTER '';
 		DECLARE dup BOOLEAN FALSE;
-		-- Ukuran asli file hanya dikirim MFT bila sumbernya agent biasa (bukan protocol bridge)
+		-- The original file size is only sent by MFT when the source is a regular agent (not a protocol bridge)
 		DECLARE fsize CHARACTER COALESCE(CAST(InputRoot.MQRFH2.usr.WMQFTEFileSize AS CHARACTER), '');
 		DECLARE st CHARACTER 'OK';
 
-		-- Cek duplikat (hanya baca; pencatatan setelah sukses supaya percobaan ulang tidak dianggap kembar)
+		-- Duplicate check (read only; recording happens after success so retries are not seen as duplicates)
 		IF seq = 1 THEN
 			SET name = COALESCE(InputRoot.MQRFH2.usr.WMQFTEFileName, '');
 			WHILE CONTAINS(name, '/') DO
@@ -54,7 +54,7 @@ CREATE COMPUTE MODULE MftIntakeFlow_ProcessFile
 			RETURN FALSE;
 		END IF;
 
-		-- Transformasi: huruf besar. Pecahan pertama diberi prefix dan nama file untuk monitor MFT.
+		-- Transformation: upper case. The first chunk gets a prefix and a file name for the MFT monitor.
 		DECLARE txt CHARACTER CAST(InputRoot.BLOB.BLOB AS CHARACTER CCSID 1208);
 		SET OutputRoot.Properties = InputRoot.Properties;
 		SET OutputRoot.MQMD.Version = 2;
@@ -80,7 +80,7 @@ CREATE COMPUTE MODULE MftIntakeFlow_ProcessFile
 		END IF;
 		PROPAGATE TO TERMINAL 'out' DELETE DEFAULT;
 
-		-- Sukses: catat (dedup, info grup, panjang tiap pecahan untuk verifikasi ukuran)
+		-- Success: record (dedup, group info, each chunk's length for size verification)
 		BEGIN ATOMIC
 			IF CARDINALITY(seen.Item[]) >= 2000 THEN
 				DECLARE i INTEGER 1;
@@ -108,7 +108,7 @@ CREATE COMPUTE MODULE MftIntakeFlow_ProcessFile
 			END IF;
 		END;
 
-		-- Pesan terakhir: verifikasi ukuran (jumlah byte semua pecahan vs ukuran asli) lalu ack
+		-- Last message: verify the size (total bytes of all chunks vs original size), then ack
 		IF isLast THEN
 			DECLARE total INTEGER LENGTH(InputRoot.BLOB.BLOB);
 			DECLARE expected CHARACTER fsize;

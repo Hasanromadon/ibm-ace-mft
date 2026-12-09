@@ -1,6 +1,6 @@
 #!/bin/bash
-# Pemeriksaan kesehatan POC. Exit 0 = sehat, 1 = ada masalah (cocok untuk cron / alert).
-# Memeriksa: container healthy, kedalaman antrean MFT.*, pesan di backout, monitor ace-out, transfer gagal.
+# POC health check. Exit 0 = healthy, 1 = problem (suitable for cron / alerts).
+# Checks: healthy containers, MFT.* queue depth, backout messages, the ace-out/ace-ack monitors, failed transfers.
 cd "$(dirname "$0")"
 rc=0
 bad() { echo "  [MASALAH] $*"; rc=1; }
@@ -20,7 +20,7 @@ b=$(depth MFT.IN.BACKOUT)
 [ "${b:-1}" = 0 ] || bad "MFT.IN.BACKOUT berisi ${b} pesan (belum ditangani flow backout)"
 d=$(depth MFT.DEAD)
 [ "${d:-1}" = 0 ] || bad "MFT.DEAD berisi ${d} pesan gagal diproses ACE (periksa, perbaiki, proses ulang atau buang)"
-# umur pesan tertua: macet bila lebih dari 300 detik (monitor/agent berhenti, atau grup file tidak lengkap)
+# oldest message age: stuck if over 300 seconds (monitor/agent stopped, or an incomplete file group)
 age() { podman exec mftqm bash -c "echo 'DISPLAY QSTATUS($1) MSGAGE' | runmqsc MFTQM" | grep -o 'MSGAGE([0-9]*)' | tr -dc 0-9; }
 for q in MFT.IN MFT.OUT MFT.ACK; do
   a=$(age $q); [ -z "$a" ] || [ "$a" -le 300 ] || bad "$q: pesan tertua berumur ${a} detik (macet)"

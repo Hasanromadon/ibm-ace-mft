@@ -1,6 +1,6 @@
 #!/bin/bash
-# Membuat kunci lab: host key SFTP (RSA) dan pasangan kunci partner (dengan passphrase dari .env).
-# Hanya untuk lab. Produksi: kunci dikelola vault/HSM, bukan dibuat skrip ini.
+# Creates lab keys: the SFTP host key (RSA) and the partner key pair (passphrase from .env).
+# Lab only. Production: keys are managed by a vault/HSM, not created by this script.
 cd "$(dirname "$0")"
 [ -f .env ] || { echo "Buat .env dulu: cp .env.example .env lalu isi password"; exit 1; }
 PASS=$(grep '^SFTP_KEY_PASSPHRASE=' .env | cut -d= -f2-)

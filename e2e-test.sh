@@ -1,6 +1,6 @@
 #!/bin/bash
-# Uji ujung ke ujung: file -> MFT (SRC->DEST ke queue MFT.IN) -> ACE (MftIntakeFlow) -> MFT.OUT -> MFT -> file di data/dest
-# Pakai: ./e2e-test.sh "isi kiriman"
+# End-to-end test: file -> MFT (SRC->DEST to queue MFT.IN) -> ACE (MftIntakeFlow) -> MFT.OUT -> MFT -> file in data/dest
+# Usage: ./e2e-test.sh "payload"
 set -e
 cd "$(dirname "$0")"
 N=order-$(date +%H%M%S)

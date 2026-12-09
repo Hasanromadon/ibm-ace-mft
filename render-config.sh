@@ -1,6 +1,6 @@
 #!/bin/bash
-# Membuat config agent dari template + .env (password tidak disimpan di template/compose).
-# Jalankan setiap kali .env berubah, lalu restart agent. Hasil render berizin 600.
+# Generates agent config from templates + .env (passwords are not stored in templates/compose).
+# Run whenever .env changes, then restart the agents. Rendered files get mode 600.
 cd "$(dirname "$0")"
 [ -f .env ] || { echo "Buat .env dulu (lihat .env.example)"; exit 1; }
 python3 -I - <<'PY'
@@ -9,7 +9,7 @@ env=dict(l.strip().split('=',1) for l in open('.env') if '=' in l and not l.star
 for n in ['src','dest','bridge']:
     t=string.Template(open(f'agents/templates/{n}.json.tpl').read())
     out=f'agents/{n}.json'; open(out,'w').write(t.substitute(env)); os.chmod(out,0o600)
-# kredensial protocol bridge: kunci privat + passphrase + host key (SHA-256 hex berpisah titik dua, format MFT)
+# protocol bridge credentials: private key + passphrase + host key (SHA-256 hex separated by colons, MFT format)
 b=lambda s: base64.b64encode(s.encode()).decode()
 pub=open('sftp/hostkeys/ssh_host_rsa_key.pub').read().split()[1]
 fp=':'.join(f'{x:02x}' for x in hashlib.sha256(base64.b64decode(pub)).digest())
