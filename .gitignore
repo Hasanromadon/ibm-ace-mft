@@ -26,3 +26,4 @@ launchd/*.rendered.plist
 .DS_Store
 # gateway public key export (lab)
 pgp-gateway-public.asc
+dashboard/__pycache__/

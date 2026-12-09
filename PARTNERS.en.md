@@ -53,4 +53,5 @@ Lab note: the gateway private key has no passphrase and lives in a volume; in pr
 - Large files still travel through MQ in 900 KiB pieces (no claim-check); for hundreds of MB use file-to-file transfer.
 - Landing zone, dedup registry and monitors are not HA yet (production: shared storage + several nodes).
 - A poison message that is not the first chunk of a file cannot be attributed to a partner; its FAILED ack goes to `local`.
+- **Acks can be lost when many files arrive at once (unresolved).** `./loadtest.sh 10 2` (20 files) in the lab delivers only some of the acks; the result files still arrive. Two causes were fixed (SFTPGo per-IP connection limit raised to 200; SRC agent `maxSourceTransfers`/`monitorMaxResourcesInPoll`), but ack loss still occurs, so another root cause (somewhere between the `MFT.ACK` queue, the `ace-ack` monitor and the bridge) is not found yet. Do not rely on acks for reconciliation until this is fixed and re-tested.
 - Offboarding keeps the files on purpose; delete them per your retention policy.

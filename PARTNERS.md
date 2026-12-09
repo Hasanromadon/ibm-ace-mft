@@ -53,4 +53,5 @@ Catatan lab: kunci privat gateway tidak diberi passphrase dan disimpan di volume
 - File besar masih lewat antrean MQ dalam pecahan 900 KiB (bukan claim-check); untuk file ratusan MB pakai transfer file ke file.
 - Landing zone, registri dedup, dan monitor belum HA (produksi: penyimpanan bersama + beberapa node).
 - Pesan racun yang bukan pecahan pertama sebuah file tidak bisa dikaitkan ke partner; ack FAILED-nya masuk ke `local`.
+- **Ack bisa hilang saat banyak file masuk bersamaan (belum terselesaikan).** `./loadtest.sh 10 2` (20 file) di lab hanya mengantar sebagian ack; hasil file tetap sampai. Dua penyebab sudah diperbaiki (batas koneksi per IP SFTPGo dinaikkan ke 200; `maxSourceTransfers`/`monitorMaxResourcesInPoll` agent SRC), tetapi kehilangan ack masih terjadi, jadi akar masalah lain (antara antrean `MFT.ACK`, monitor `ace-ack`, dan bridge) belum ketemu. Jangan andalkan ack untuk rekonsiliasi sebelum ini beres dan diuji ulang.
 - Offboarding sengaja menyimpan file; hapus sesuai kebijakan retensi.

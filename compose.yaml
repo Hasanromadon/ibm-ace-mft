@@ -141,6 +141,7 @@ services:
       SFTPGO_SFTPD__PASSWORD_AUTHENTICATION: "false"               # SSH keys only
       SFTPGO_SFTPD__KEYBOARD_INTERACTIVE_AUTHENTICATION: "false"
       SFTPGO_SFTPD__MAX_AUTH_TRIES: "3"
+      SFTPGO_COMMON__MAX_PER_HOST_CONNECTIONS: "200"               # the MFT bridge opens many parallel sessions from ONE IP (default 20 drops transfers)
       SFTPGO_COMMON__UPLOAD_MODE: "1"                              # atomic: a partial upload is never visible under its final name
       SFTPGO_COMMON__ACTIONS__EXECUTE_ON: upload,rename                   # post-upload hook: dedup + stage into the landing zone
       SFTPGO_COMMON__ACTIONS__EXECUTE_SYNC: upload,rename

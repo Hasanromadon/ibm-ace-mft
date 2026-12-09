@@ -17,7 +17,7 @@
             "type": "STANDARD",
             "qmgrName": "MFTQM", "qmgrHost": "mftqm", "qmgrPort": 1414, "qmgrChannel": "QS_SVRCONN",
             "qmgrCredentials": { "mqUserId": "app", "mqPassword": "${MQ_APP_PASSWORD}" },
-            "additionalProperties": { "enableQueueInputOutput": "true", "logCapture": "true" }
+            "additionalProperties": { "enableQueueInputOutput": "true", "logCapture": "true", "maxSourceTransfers": "10", "monitorMaxResourcesInPoll": "20" }
         }
     ]
 }

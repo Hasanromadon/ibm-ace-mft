@@ -60,7 +60,7 @@ def partners():
         counts = {k: 0 for k in ("OK", "DUPLICATE", "FAILED", "SIZE_MISMATCH")}
         if os.path.isdir(acks):
             for a in os.listdir(acks):
-                m = re.match(r"ack-.*-(OK|DUPLICATE|FAILED|SIZE_MISMATCH)-\d{8}-\d{6}(-\d+)?\.txt$", a)
+                m = re.match(r"ack-.*-(OK|DUPLICATE|FAILED|SIZE_MISMATCH)-\d{8}-\d{6}(-\d+)?\.txt(\.pgp)?$", a)
                 if m and os.path.getmtime(os.path.join(acks, a)) > day:
                     counts[m.group(1)] += 1
         try:
@@ -74,7 +74,7 @@ def partners():
 def page(msg=""):
     e = html.escape
     rows = "".join(
-        f"<tr><td>{e(r['id'])}</td><td>{e(r.get('name',''))}</td><td>{e(str(r.get('expect_by') or '-'))}</td>"
+        f"<tr><td>{e(r['id'])}</td><td>{e(r.get('name',''))}</td><td>{e(str(r.get('expect_by') or '-'))}</td><td>{'yes' if r.get('pgp_fingerprint') else 'no'}</td>"
         f"<td>{r['counts']['OK']}</td><td>{r['counts']['DUPLICATE']}</td><td>{r['counts']['FAILED']}</td><td>{r['counts']['SIZE_MISMATCH']}</td>"
         f"<td>{datetime.fromtimestamp(r['last']).strftime('%Y-%m-%d %H:%M') if r['last'] else 'never'}</td>"
         f"<td><form method='post' action='/offboard' onsubmit=\"return confirm('Offboard {e(r['id'])}? The SFTP user is removed; files are kept.')\">"
@@ -90,7 +90,7 @@ td,th{{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}}pre{{backgr
 <h1>MFT partners</h1>
 <p>System: <b style="color:{color}">{state}</b> <small>(checked {time.strftime('%H:%M:%S', time.localtime(h['at'])) if h['at'] else '-'}, refreshes every minute)</small></p>
 {f"<div class='msg'>{e(msg)}</div>" if msg else ""}
-<table><tr><th>ID</th><th>Name</th><th>Expect by</th><th>OK 24h</th><th>DUP</th><th>FAILED</th><th>SIZE</th><th>Last delivery</th><th></th></tr>{rows or "<tr><td colspan=9>No partners yet</td></tr>"}</table>
+<table><tr><th>ID</th><th>Name</th><th>Expect by</th><th>PGP</th><th>OK 24h</th><th>DUP</th><th>FAILED</th><th>SIZE</th><th>Last delivery</th><th></th></tr>{rows or "<tr><td colspan=10>No partners yet</td></tr>"}</table>
 <h2>Register a partner</h2>
 <form method=post action=/onboard>
 <input type=hidden name=token value="{TOKEN}">
@@ -99,6 +99,13 @@ td,th{{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}}pre{{backgr
 <p>Expected delivery time HH:MM (optional)<input name=expect_by pattern="([01][0-9]|2[0-3]):[0-5][0-9]"></p>
 <p>Public key (the .pub file content ONLY - never a private key)<textarea name=key rows=4 required></textarea></p>
 <button>Register</button></form>
+<h2>PGP for a partner</h2>
+<form method=post action=/pgp>
+<input type=hidden name=token value="{TOKEN}">
+<p>Partner ID<input name=id required pattern="[a-z][a-z0-9-]{{2,30}}"></p>
+<p>Partner PGP PUBLIC key (armored block, "BEGIN PGP PUBLIC KEY BLOCK"; empty + tick the box to disable PGP)<textarea name=pgpkey rows=6></textarea></p>
+<p><label><input type=checkbox name=off value=1 style="width:auto"> disable PGP for this partner</label></p>
+<button>Save PGP</button></form>
 <h2>Health detail</h2><pre>{e(h['text'])}</pre>"""
 
 
@@ -164,6 +171,20 @@ class H(BaseHTTPRequestHandler):
                     args = ["./onboard-partner.sh", pid, kf, (f.get("name") or pid)[:80]] + ([f["expect_by"]] if f.get("expect_by") else [])
                     rc, out = run(args)
                 audit("onboard", pid, who, "ok" if rc == 0 else f"failed({rc})")
+                return self._send(page(out), 200 if rc == 0 else 400)
+            if self.path == "/pgp":
+                if f.get("off") == "1":
+                    rc, out = run(["./pgp-partner.sh", pid, "--off"])
+                else:
+                    key = f.get("pgpkey", "").strip()
+                    if "PRIVATE KEY" in key or not key.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----"):
+                        audit("pgp", pid, who, "rejected-key")
+                        return self._send(page("Rejected: paste an armored PGP PUBLIC key block. Never a private key."), 400)
+                    with tempfile.TemporaryDirectory() as td:
+                        kf = os.path.join(td, "key.asc")
+                        open(kf, "w").write(key + "\n")
+                        rc, out = run(["./pgp-partner.sh", pid, kf])
+                audit("pgp", pid, who, "ok" if rc == 0 else f"failed({rc})")
                 return self._send(page(out), 200 if rc == 0 else 400)
             if self.path == "/offboard":
                 rc, out = run(["./offboard-partner.sh", pid])
